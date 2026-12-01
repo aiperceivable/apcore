@@ -1,0 +1,310 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://apcore.dev/schemas/acl-config.schema.json",
+  "title": "apcore ACL Configuration Schema",
+  "description": "JSON Schema for validating ACL YAML configuration files. Based on PROTOCOL_SPEC Section 6.",
+  "type": "object",
+  "required": [
+    "rules"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "ACL schema reference URL.",
+      "const": "https://apcore.dev/acl/v1"
+    },
+    "version": {
+      "type": "string",
+      "description": "ACL configuration version. MAJOR.MINOR or MAJOR.MINOR.PATCH. The PATCH component is optional because every documented ACL example in this repository uses the two-part form `\"1.0\"` (docs/features/acl-system.md, docs/guides/acl-configuration.md, examples/acl/agent-tool-governance.yaml) — a full-semver pattern rejected the repository's own shipped example. No SDK reads this field.",
+      "pattern": "^\\d+\\.\\d+(\\.\\d+)?(-[a-zA-Z0-9.]+)?(\\+[a-zA-Z0-9.]+)?$",
+      "examples": [
+        "1.0",
+        "1.0.0"
+      ]
+    },
+    "default_effect": {
+      "type": "string",
+      "description": "Default effect when no rule matches a caller/target pair. MUST be 'allow' or 'deny'. Defaults to 'deny' for security.",
+      "enum": [
+        "allow",
+        "deny"
+      ],
+      "default": "deny"
+    },
+    "rules": {
+      "type": "array",
+      "description": "Ordered list of ACL rules. Rules are evaluated in DEFINITION ORDER using a first-match-wins strategy — the first rule whose caller and target patterns both match determines the decision (PROTOCOL_SPEC §6.3). They are NOT sorted by priority, and there is no deny-over-allow precedence at equal priority.",
+      "items": {
+        "$ref": "#/$defs/ACLRule"
+      }
+    },
+    "audit": {
+      "$ref": "#/$defs/AuditConfig",
+      "description": "ACL audit delivery (PROTOCOL_SPEC 6.3.2). DECLARING this block activates the default sink; its absence keeps today's behaviour, which is no audit output unless a callback is supplied to the ACL constructor. Deprecated in spec v1.39.0 alongside acl.audit.* in apcore.yaml, when neither was read; UN-deprecated in v1.45.0, which gave this one a delivery contract and withdrew the other."
+    }
+  },
+  "$defs": {
+    "ACLRule": {
+      "type": "object",
+      "description": "A single ACL rule. The property set is CLOSED (`additionalProperties: false`) and PROTOCOL_SPEC §6.1 requires an unrecognised key to be rejected at load with `ACLRuleError`: a key nothing evaluates is silently dropped otherwise, which widens an `allow` rule with no warning. `id`, `actions` and `priority` were reserved here for future versions and are evaluated by no implementation; they are removed from this list rather than left declared, because a declared property is exactly what `additionalProperties: false` cannot catch — which is how `actions: [\"describe\"]` came to grant `execute` (#107).",
+      "required": [
+        "callers",
+        "targets",
+        "effect"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "callers": {
+          "$ref": "#/$defs/PatternArray",
+          "description": "List of caller module ID patterns. Matched with algorithm A08 (protocol-spec 6.2): '*' matches any characters and is the ONLY metacharacter — '?' and every other character are literals, so a pattern containing '?' can never match a module ID (protocol-spec 6.2.2 requires that to be reported). Special values: '@external' for top-level/external calls, '@system' for internal system calls.",
+          "x-apcore-pattern": "module-id",
+          "examples": [
+            [
+              "orchestrator.*"
+            ],
+            [
+              "api.handler.task_submit"
+            ],
+            [
+              "@external"
+            ],
+            [
+              "*"
+            ]
+          ]
+        },
+        "targets": {
+          "$ref": "#/$defs/PatternArray",
+          "description": "List of target module ID patterns. Matched with algorithm A08 (protocol-spec 6.2): '*' matches any characters and is the ONLY metacharacter — '?' and every other character are literals (protocol-spec 6.2.2).",
+          "x-apcore-pattern": "module-id",
+          "examples": [
+            [
+              "executor.*"
+            ],
+            [
+              "common.*"
+            ],
+            [
+              "*"
+            ]
+          ]
+        },
+        "effect": {
+          "type": "string",
+          "description": "The effect to apply when this rule matches. 'allow' permits the call, 'deny' rejects it.",
+          "enum": [
+            "allow",
+            "deny"
+          ]
+        },
+        "approval": {
+          "type": "string",
+          "enum": [
+            "required",
+            "not_required"
+          ],
+          "default": "not_required",
+          "description": "Whether a call matching this rule must be put to a human before it runs (PROTOCOL_SPEC §6.1.6). Orthogonal to `effect`: authorization and approval requirement are two independent results, and folding them into one enumeration would make \"denied and needs approval\" representable. Absent means `not_required`, so every rule written before v1.28.0 keeps its meaning. `required` on a `deny` rule MUST be rejected at load — the combination means nothing, and acting on half of a governance rule is the failure §6.1.5 exists to end."
+        },
+        "description": {
+          "type": "string",
+          "description": "Human-readable description of the rule's purpose.",
+          "maxLength": 500
+        },
+        "conditions": {
+          "$ref": "#/$defs/RuleConditions"
+        }
+      }
+    },
+    "RuleConditions": {
+      "type": "object",
+      "description": "Additional conditions for rule matching (beyond caller/target patterns). All keys are AND-ed. The properties below are the conditions every SDK provides; the set is OPEN because `register_condition()` (PROTOCOL_SPEC §6.1) lets a deployment add its own condition keys at runtime, so a key not listed here is valid exactly when a handler has been registered for it. An unregistered key is not a schema error — it is an unevaluable condition at check time, which denies on a `deny` rule and never grants on an `allow` rule (PROTOCOL_SPEC §6.1.1). `time_window` was listed here as though it were built in; no SDK registers such a handler and docs/guides/acl-configuration.md presents it as a custom-handler example, so it is now validated as any other custom key.",
+      "properties": {
+        "identity_types": {
+          "type": "array",
+          "description": "Only match when the caller's identity type is one of these values.",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "description": "An identity type. PROTOCOL_SPEC §5 declares this a free-form string; the well-known values are shown in examples. conformance/fixtures/acl_agent_scoping.json uses `ai`, which a closed enum rejected.",
+            "examples": [
+              "user",
+              "service",
+              "agent",
+              "api_key",
+              "system",
+              "ai"
+            ]
+          },
+          "examples": [
+            [
+              "user",
+              "agent"
+            ]
+          ]
+        },
+        "roles": {
+          "type": "array",
+          "description": "Only match when the caller has at least one of these roles. Named `roles` per PROTOCOL_SPEC §6.3; the schema previously called this `identity_roles`, a name that appears in no document, example or fixture.",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "examples": [
+            [
+              "admin",
+              "super_admin"
+            ]
+          ]
+        },
+        "max_call_depth": {
+          "type": "integer",
+          "description": "Only match when call chain depth does not exceed this value.",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "$or": {
+          "type": "array",
+          "description": "Compound: passes if ANY sub-condition object passes; each sub-object's keys are AND-ed internally. Sub-objects MAY nest further compound operators. PROTOCOL_SPEC §6.3.",
+          "items": {
+            "$ref": "#/$defs/RuleConditions"
+          },
+          "examples": [
+            [
+              {
+                "roles": [
+                  "admin"
+                ]
+              },
+              {
+                "identity_types": [
+                  "system"
+                ]
+              }
+            ]
+          ]
+        },
+        "$not": {
+          "$ref": "#/$defs/RuleConditions",
+          "description": "Compound: passes if the wrapped condition object FAILS. An empty object MUST evaluate to false (fail-closed). PROTOCOL_SPEC §6.3."
+        },
+        "arguments": {
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "description": "Structure-only predicates over the call's argument KEYS (PROTOCOL_SPEC §6.1.7). No predicate reads a value: redaction is driven by the module's input schema, so a module without one gets none, and the ACL runs at Step 4 while input validation runs at Step 7 — key presence is the only question well-defined on what is available. Reads the governance projection of §6.1.8, never the raw arguments and never `redacted_inputs`.",
+          "properties": {
+            "has_key": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "description": "Passes when ANY named key is present in the call's arguments."
+            },
+            "has_all_keys": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "description": "Passes when EVERY named key is present."
+            },
+            "has_none_of": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "description": "Passes when NONE of the named keys is present."
+            }
+          }
+        }
+      }
+    },
+    "AuditConfig": {
+      "type": "object",
+      "description": "ACL audit delivery settings (PROTOCOL_SPEC 6.3.2). These configure the DEFAULT SINK only. A callback supplied to the ACL constructor receives every entry and is never narrowed, levelled or silenced by them: an API argument beats configuration, and the alternative would let a file silently truncate a compliance sink.",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Whether the default sink is active. Only consulted when this block is DECLARED — the default of true does not switch auditing on for a file that omits the block.",
+          "default": true
+        },
+        "log_level": {
+          "type": "string",
+          "description": "Level the default sink emits `apcore.acl.audit` at. No effect on a supplied callback, which chooses its own destination.",
+          "enum": [
+            "trace",
+            "debug",
+            "info",
+            "warn",
+            "error"
+          ],
+          "default": "info"
+        },
+        "include_denied": {
+          "type": "boolean",
+          "description": "Whether the default sink delivers entries whose decision is 'deny'. Setting it to false withholds the security-relevant half and warns once per configuration load (PROTOCOL_SPEC 6.3.2 requirement 6). No effect on a supplied callback.",
+          "default": true
+        }
+      }
+    },
+    "PatternArray": {
+      "type": "array",
+      "description": "A `callers` or `targets` pattern array. The array is FLAT - the operators do not nest, there is no precedence, and an operand is always a plain pattern string. Shape is CLOSED (PROTOCOL_SPEC §6.2.1): at least one non-empty element; `$or` at index 0 followed by at least one pattern; `$not` at index 0 followed by exactly one; and `$or` / `$not` nowhere but index 0, because a reserved token elsewhere is a pattern the specification guarantees can never match. A shape that can never match makes the rule inert - and under `default_effect: allow` an inert `deny` rule permits the call it was written to block (#112).",
+      "minItems": 1,
+      "prefixItems": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 192
+        }
+      ],
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 192,
+        "not": {
+          "enum": [
+            "$or",
+            "$not"
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "type": "array",
+            "minItems": 1,
+            "prefixItems": [
+              {
+                "const": "$or"
+              }
+            ]
+          },
+          "then": {
+            "minItems": 2
+          }
+        },
+        {
+          "if": {
+            "type": "array",
+            "minItems": 1,
+            "prefixItems": [
+              {
+                "const": "$not"
+              }
+            ]
+          },
+          "then": {
+            "minItems": 2,
+            "maxItems": 2
+          }
+        }
+      ]
+    }
+  }
+}

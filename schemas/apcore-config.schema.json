@@ -1,0 +1,869 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://apcore.dev/schemas/apcore-config.schema.json",
+  "title": "apcore Configuration Schema",
+  "description": "JSON Schema for validating apcore.yaml configuration files. Based on PROTOCOL_SPEC Section 8.",
+  "type": "object",
+  "required": [
+    "version",
+    "project"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "Configuration schema reference URL.",
+      "const": "https://apcore.dev/config/v1"
+    },
+    "version": {
+      "type": "string",
+      "description": "Configuration version. MUST follow semver format.",
+      "pattern": "^\\d+\\.\\d+\\.\\d+(-[a-zA-Z0-9.]+)?(\\+[a-zA-Z0-9.]+)?$",
+      "examples": [
+        "1.0.0"
+      ]
+    },
+    "project": {
+      "$ref": "#/$defs/ProjectConfig"
+    },
+    "extensions": {
+      "$ref": "#/$defs/ExtensionsConfig"
+    },
+    "schema": {
+      "$ref": "#/$defs/SchemaConfig"
+    },
+    "acl": {
+      "$ref": "#/$defs/ACLConfig"
+    },
+    "logging": {
+      "$ref": "#/$defs/LoggingConfig"
+    },
+    "observability": {
+      "$ref": "#/$defs/ObservabilityConfig"
+    },
+    "middleware": {
+      "$ref": "#/$defs/MiddlewareConfig"
+    },
+    "executor": {
+      "$ref": "#/$defs/ExecutorConfig"
+    },
+    "pipeline": {
+      "$ref": "#/$defs/PipelineConfig"
+    },
+    "validation": {
+      "$ref": "#/$defs/ValidationConfig"
+    },
+    "id_map": {
+      "$ref": "#/$defs/IDMapConfig"
+    },
+    "bindings": {
+      "$ref": "#/$defs/BindingsConfig"
+    },
+    "sys_modules": {
+      "$ref": "#/$defs/SysModulesConfig"
+    },
+    "stream": {
+      "$ref": "#/$defs/StreamConfig"
+    },
+    "obs": {
+      "$ref": "#/$defs/ObsConfig"
+    },
+    "_config": {
+      "$ref": "#/$defs/ConfigBusMeta",
+      "description": "Config Bus meta-configuration (§9.6.3). Reserved: MUST NOT be registered by external packages."
+    }
+  },
+  "$defs": {
+    "ProjectConfig": {
+      "type": "object",
+      "description": "Project information.",
+      "required": [
+        "name"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Project name. MUST match the pattern: lowercase letters, digits, hyphens, and underscores.",
+          "pattern": "^[a-z][a-z0-9_-]*$",
+          "minLength": 1,
+          "maxLength": 64,
+          "examples": [
+            "my-ai-project"
+          ]
+        },
+        "version": {
+          "type": "string",
+          "description": "Project version. SHOULD follow semver format.",
+          "pattern": "^\\d+\\.\\d+\\.\\d+(-[a-zA-Z0-9.]+)?(\\+[a-zA-Z0-9.]+)?$",
+          "examples": [
+            "0.1.0"
+          ]
+        }
+      }
+    },
+    "ExtensionsConfig": {
+      "type": "object",
+      "description": "Extensions discovery and loading configuration. Supports single root (backward compatible) or multiple roots with namespace isolation.",
+      "unevaluatedProperties": false,
+      "oneOf": [
+        {
+          "required": [
+            "root"
+          ],
+          "description": "Single root mode (backward compatible). No namespace by default.",
+          "properties": {
+            "root": {
+              "type": "string",
+              "x-apcore-path": true,
+              "description": "Extensions root directory path. MUST be a valid directory.",
+              "default": "./extensions",
+              "examples": [
+                "./extensions"
+              ]
+            },
+            "namespace": {
+              "type": "string",
+              "description": "Namespace for modules under this root. Omit for no namespace (backward compatible). When set, all module IDs are prefixed with this namespace (e.g., namespace 'core' → 'core.executor.email.send').",
+              "pattern": "^[a-z][a-z0-9_]*$",
+              "examples": [
+                "core"
+              ]
+            }
+          }
+        },
+        {
+          "required": [
+            "roots"
+          ],
+          "description": "Multi-root mode with namespace isolation. Each root auto-derives namespace from its directory name unless explicitly overridden.",
+          "properties": {
+            "roots": {
+              "type": "array",
+              "description": "Multiple extension root directories. Each entry is either a path string (namespace auto-derived from directory name) or an object with explicit namespace override.",
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "x-apcore-path": true,
+                    "description": "Directory path. Namespace is auto-derived from the last path segment (e.g., './extensions' → namespace 'extensions')."
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "root"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "root": {
+                        "type": "string",
+                        "x-apcore-path": true,
+                        "description": "Extensions root directory path."
+                      },
+                      "namespace": {
+                        "type": "string",
+                        "description": "Override auto-derived namespace. Empty string means no namespace prefix (allowed for at most one root in multi-root mode).",
+                        "pattern": "^([a-z][a-z0-9_]*)?$"
+                      }
+                    }
+                  }
+                ]
+              },
+              "minItems": 1,
+              "examples": [
+                [
+                  "./extensions",
+                  "./plugins"
+                ],
+                [
+                  {
+                    "root": "./extensions",
+                    "namespace": "core"
+                  },
+                  "./plugins"
+                ]
+              ]
+            }
+          }
+        }
+      ],
+      "properties": {
+        "auto_discover": {
+          "type": "boolean",
+          "description": "Deprecated, removed at v2.0 (protocol-spec 9.2.4): discovery runs when discover() is called, whatever this value. Read only by the configuration validation warning.",
+          "default": true
+        },
+        "lazy_load": {
+          "type": "boolean",
+          "description": "Whether to lazily load modules (load on first call instead of at startup).",
+          "default": true
+        },
+        "follow_symlinks": {
+          "type": "boolean",
+          "description": "Whether to follow symbolic links during scanning. MUST NOT default to true.",
+          "default": false
+        },
+        "max_depth": {
+          "type": "integer",
+          "description": "Maximum directory scan depth under extensions root.",
+          "default": 8,
+          "minimum": 1,
+          "maximum": 16
+        },
+        "ignore_patterns": {
+          "type": "array",
+          "x-apcore-pattern": "glob",
+          "description": "Additional file/directory patterns to ignore during scanning, matched with Algorithm A25 (protocol-spec 9.2.3) against the ENTRY NAME — one path segment, never a path, case-sensitively. A union with the built-in rows of 3.5: a configured pattern adds to them and cannot remove one. Consumer landed in spec v1.42.0; before that this key was registered in every SDK key surface and read by none, so 3.6's step 3a was a MUST whose input nothing supplied and a directory excluded from discovery was scanned anyway.",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "examples": [
+            [
+              "*.test.*",
+              "*.spec.*"
+            ]
+          ]
+        }
+      }
+    },
+    "SchemaConfig": {
+      "type": "object",
+      "description": "Schema loading and validation configuration.",
+      "required": [
+        "root"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "root": {
+          "type": "string",
+          "x-apcore-path": true,
+          "description": "Schema files root directory path.",
+          "default": "./schemas",
+          "examples": [
+            "./schemas"
+          ]
+        },
+        "strategy": {
+          "type": "string",
+          "description": "Schema loading strategy. yaml_first: prefer YAML, fallback to native. native_first: prefer native, fallback to YAML. yaml_only: only YAML schemas.",
+          "enum": [
+            "yaml_first",
+            "native_first",
+            "yaml_only"
+          ],
+          "default": "yaml_first"
+        },
+        "max_ref_depth": {
+          "type": "integer",
+          "description": "Maximum $ref recursion depth for schema resolution.",
+          "default": 32,
+          "minimum": 1,
+          "maximum": 100
+        }
+      }
+    },
+    "ACLConfig": {
+      "type": "object",
+      "description": "Access Control List configuration.",
+      "required": [
+        "root"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "root": {
+          "type": "string",
+          "x-apcore-path": true,
+          "description": "ACL configuration files directory path.",
+          "default": "./acl",
+          "examples": [
+            "./acl"
+          ]
+        },
+        "default_effect": {
+          "type": "string",
+          "description": "Default behavior when no ACL rule matches. DEPRECATED (spec v1.47.0, apcore#118 decision D-73): read by no implementation — an ACL's default effect comes from the ACL FILE's own default_effect, and this twin reaches nothing. Measured: apcore.yaml saying allow, with an ACL file that omits it, yields deny. Migrate to the ACL file. It keeps parsing and validating through the 1.x line and is removed no earlier than v2.0. See PROTOCOL_SPEC 9.1.3 requirement 3 and 9.2.4.",
+          "enum": [
+            "allow",
+            "deny"
+          ],
+          "default": "deny",
+          "deprecated": true
+        },
+        "audit": {
+          "type": "object",
+          "description": "ACL audit logging configuration.",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "description": "Whether to enable ACL audit logging. DEPRECATED (spec v1.39.0, apcore#118): declared but read by no implementation — setting it has no effect. It keeps parsing and validating through the 1.x line and is removed no earlier than v2.0, per the two-minor window of PROTOCOL_SPEC 13.2 / 13.4. See 9.2.4.",
+              "default": true,
+              "deprecated": true
+            },
+            "log_level": {
+              "type": "string",
+              "description": "Audit log level. DEPRECATED (spec v1.39.0, apcore#118): declared but read by no implementation — setting it has no effect. It keeps parsing and validating through the 1.x line and is removed no earlier than v2.0, per the two-minor window of PROTOCOL_SPEC 13.2 / 13.4. See 9.2.4.",
+              "enum": [
+                "trace",
+                "debug",
+                "info",
+                "warn",
+                "error"
+              ],
+              "default": "info",
+              "deprecated": true
+            },
+            "include_denied": {
+              "type": "boolean",
+              "description": "Whether to log denied access attempts. DEPRECATED (spec v1.39.0, apcore#118): declared but read by no implementation — setting it has no effect. It keeps parsing and validating through the 1.x line and is removed no earlier than v2.0, per the two-minor window of PROTOCOL_SPEC 13.2 / 13.4. See 9.2.4.",
+              "default": true,
+              "deprecated": true
+            }
+          }
+        }
+      }
+    },
+    "LoggingConfig": {
+      "type": "object",
+      "description": "Logging configuration.",
+      "additionalProperties": false,
+      "properties": {
+        "level": {
+          "type": "string",
+          "description": "Global log level. DEPRECATED (spec v1.39.0, apcore#118): declared but read by no implementation — setting it has no effect. It keeps parsing and validating through the 1.x line and is removed no earlier than v2.0, per the two-minor window of PROTOCOL_SPEC 13.2 / 13.4. See 9.2.4.",
+          "enum": [
+            "trace",
+            "debug",
+            "info",
+            "warn",
+            "error",
+            "fatal"
+          ],
+          "default": "info",
+          "deprecated": true
+        },
+        "format": {
+          "type": "string",
+          "description": "Log output format. DEPRECATED (spec v1.39.0, apcore#118): declared but read by no implementation — setting it has no effect. It keeps parsing and validating through the 1.x line and is removed no earlier than v2.0, per the two-minor window of PROTOCOL_SPEC 13.2 / 13.4. See 9.2.4.",
+          "enum": [
+            "json",
+            "text"
+          ],
+          "default": "json",
+          "deprecated": true
+        }
+      }
+    },
+    "ObservabilityConfig": {
+      "type": "object",
+      "description": "Observability configuration for tracing and metrics.",
+      "additionalProperties": false,
+      "properties": {
+        "tracing": {
+          "type": "object",
+          "description": "Distributed tracing configuration.",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "description": "Whether to install a tracing middleware from this configuration. When false (the default) nothing is installed. Deprecated in spec v1.39.0 and UN-deprecated in v1.44.0, which gave it a consumer: see PROTOCOL_SPEC 10.1.1.",
+              "default": false
+            },
+            "sampling_rate": {
+              "type": "number",
+              "description": "Probability with which a call chain is sampled. Consulted only by the 'proportional' and 'error_first' strategies; 'full' and 'off' decide without it. Deprecated in spec v1.39.0 and UN-deprecated in v1.44.0: see PROTOCOL_SPEC 10.1.1 and 10.7.",
+              "minimum": 0.0,
+              "maximum": 1.0,
+              "default": 1.0
+            },
+            "strategy": {
+              "type": "string",
+              "description": "How the sampling decision is made (PROTOCOL_SPEC 10.7). The strategy chooses whether sampling_rate is consulted at all: 'full' records every call chain, 'off' records none, and 'proportional' / 'error_first' consult the rate. Added in spec v1.44.0 — until then the four strategies existed in every SDK as a constructor argument with no configuration key, so an operator who set sampling_rate got 100% sampling because 'full' short-circuits ahead of it.",
+              "enum": [
+                "full",
+                "proportional",
+                "error_first",
+                "off"
+              ],
+              "default": "full"
+            },
+            "exporter": {
+              "type": "string",
+              "description": "Trace exporter backend, selected by name (PROTOCOL_SPEC 10.1.1 requirement 2). 'stdout' and 'otlp' are built by all three SDKs; 'otlp' targets http://localhost:4318/v1/traces and its endpoint is not configurable here. 'jaeger' names NO implementation in any SDK: it installs nothing, warns once per configuration load, and is removed at v2.0. Deprecated in spec v1.39.0 and UN-deprecated in v1.44.0.",
+              "enum": [
+                "stdout",
+                "otlp",
+                "jaeger"
+              ],
+              "default": "stdout"
+            },
+            "otlp_endpoint": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "OTLP collector endpoint (PROTOCOL_SPEC 10.1.1 requirement 3). Read only when exporter is 'otlp'; null means the implementation's default, http://localhost:4318/v1/traces. Setting it alongside any other exporter is a load-time CONFIG_INVALID error rather than a silent no-op. Declared by PROTOCOL_SPEC 9.15.2's namespace registration since that section was written, and absent from this schema until v1.44.0 — so _config.strict rejected it as unknown while 9.15.2 documented its default.",
+              "default": null
+            }
+          }
+        },
+        "metrics": {
+          "type": "object",
+          "description": "Metrics collection configuration.",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "description": "Whether to enable metrics collection. DEPRECATED (spec v1.39.0, apcore#118): declared but read by no implementation — setting it has no effect. It keeps parsing and validating through the 1.x line and is removed no earlier than v2.0, per the two-minor window of PROTOCOL_SPEC 13.2 / 13.4. See 9.2.4.",
+              "default": false,
+              "deprecated": true
+            },
+            "exporter": {
+              "type": "string",
+              "description": "Metrics exporter backend. DEPRECATED (spec v1.39.0, apcore#118): declared but read by no implementation — setting it has no effect. It keeps parsing and validating through the 1.x line and is removed no earlier than v2.0, per the two-minor window of PROTOCOL_SPEC 13.2 / 13.4. See 9.2.4.",
+              "enum": [
+                "stdout",
+                "prometheus",
+                "otlp"
+              ],
+              "default": "stdout",
+              "deprecated": true
+            }
+          }
+        }
+      }
+    },
+    "MiddlewareConfig": {
+      "type": "object",
+      "description": "Middleware configuration.",
+      "additionalProperties": false,
+      "properties": {
+        "disabled": {
+          "type": "array",
+          "description": "Deprecated, removed at v2.0: read by no implementation (protocol-spec 9.2.4, 11.4). Remove a middleware with remove(), or a pipeline step with pipeline.remove.",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        }
+      }
+    },
+    "ExecutorConfig": {
+      "type": "object",
+      "description": "Executor runtime configuration for call chain safety and execution limits.",
+      "additionalProperties": false,
+      "properties": {
+        "default_timeout": {
+          "type": "integer",
+          "description": "Per-module execution timeout in milliseconds. A module that exceeds it is rejected with MODULE_TIMEOUT. 0 means no per-module limit.",
+          "default": 30000,
+          "minimum": 0,
+          "maximum": 600000
+        },
+        "global_timeout": {
+          "type": "integer",
+          "description": "Global execution timeout in milliseconds across the entire call chain. 0 means no limit.",
+          "default": 60000,
+          "minimum": 0,
+          "maximum": 600000
+        },
+        "max_call_depth": {
+          "type": "integer",
+          "description": "Maximum call chain depth. Calls exceeding this depth are rejected with CALL_DEPTH_EXCEEDED.",
+          "default": 32,
+          "minimum": 1,
+          "maximum": 1000
+        },
+        "max_module_repeat": {
+          "type": "integer",
+          "description": "Maximum number of times the same module ID can appear in a single call chain. Exceeding this triggers CALL_FREQUENCY_EXCEEDED. Prevents non-strict cyclic patterns in AI orchestration scenarios.",
+          "default": 3,
+          "minimum": 1,
+          "maximum": 100
+        }
+      }
+    },
+    "PipelineConfig": {
+      "type": "object",
+      "description": "Pipeline customization. See protocol-spec §5.16.1.",
+      "additionalProperties": false,
+      "properties": {
+        "remove": {
+          "type": "array",
+          "description": "Built-in step names to remove from the default strategy.",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "configure": {
+          "type": "object",
+          "description": "Field overrides for existing steps. Key = step name, value = the overrides. Previously `additionalProperties: true`, which pinned nothing: three SDKs accepted three different field sets and an unknown key was a hard error in two of them and a warning in the third.",
+          "additionalProperties": {
+            "$ref": "#/$defs/ConfigurableStepFields"
+          },
+          "default": {}
+        },
+        "steps": {
+          "type": "array",
+          "description": "Custom step insertions.",
+          "items": {
+            "$ref": "#/$defs/PipelineStep"
+          },
+          "default": []
+        }
+      }
+    },
+    "PipelineStep": {
+      "type": "object",
+      "description": "A custom pipeline step entry. Must specify exactly one of 'type' or 'handler', and exactly one of 'after' or 'before'. See protocol-spec §5.16.1.",
+      "required": [
+        "name"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Unique step instance name. Length governed by apcore.validation.pipeline.step_name_max_length.",
+          "minLength": 1
+        },
+        "type": {
+          "type": "string",
+          "description": "Key into the step-type registry (register_step_type)."
+        },
+        "handler": {
+          "type": "string",
+          "description": "module:Class reference for dynamic import. Supported in Python and TypeScript; parse-time error in Rust (see protocol-spec §5.16.1).",
+          "pattern": "^[@./a-zA-Z_][-@./a-zA-Z0-9_]*:[a-zA-Z_][a-zA-Z0-9_.]*$"
+        },
+        "config": {
+          "type": "object",
+          "description": "Constructor arguments for the step factory.",
+          "additionalProperties": true,
+          "default": {}
+        },
+        "match_modules": {
+          "type": "array",
+          "description": "Module-ID patterns; restrict step to matching modules. Matched with algorithm A08 (protocol-spec 6.2) — `*` only, every other character literal.",
+          "x-apcore-pattern": "module-id",
+          "items": {
+            "type": "string"
+          }
+        },
+        "ignore_errors": {
+          "type": "boolean",
+          "description": "If true, step errors are logged but do not abort the pipeline.",
+          "default": false
+        },
+        "pure": {
+          "type": "boolean",
+          "description": "Marks the step as side-effect-free (enables caching).",
+          "default": false
+        },
+        "timeout_ms": {
+          "type": "integer",
+          "description": "Per-step timeout in milliseconds. 0 = no timeout. Max governed by apcore.validation.pipeline.timeout_ms_max.",
+          "minimum": 0,
+          "default": 0
+        },
+        "after": {
+          "type": "string",
+          "description": "Insert this step after the named step."
+        },
+        "before": {
+          "type": "string",
+          "description": "Insert this step before the named step."
+        }
+      },
+      "allOf": [
+        {
+          "comment": "Exactly one of 'type' or 'handler'.",
+          "oneOf": [
+            {
+              "required": [
+                "type"
+              ],
+              "not": {
+                "required": [
+                  "handler"
+                ]
+              }
+            },
+            {
+              "required": [
+                "handler"
+              ],
+              "not": {
+                "required": [
+                  "type"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "comment": "Exactly one of 'after' or 'before'.",
+          "oneOf": [
+            {
+              "required": [
+                "after"
+              ],
+              "not": {
+                "required": [
+                  "before"
+                ]
+              }
+            },
+            {
+              "required": [
+                "before"
+              ],
+              "not": {
+                "required": [
+                  "after"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "ValidationConfig": {
+      "type": "object",
+      "description": "Soft / UX policy limits enforced at parse time. See protocol-spec §9.1.2.",
+      "additionalProperties": false,
+      "properties": {
+        "binding": {
+          "type": "object",
+          "description": "Binding-file parse-time limits.",
+          "additionalProperties": false,
+          "properties": {
+            "description_max_length": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "description": "Maximum characters allowed in a module `description`. **null (the default) means no limit** — apcore does not constrain content its users author; an operator opts in. 200 is the recommended ceiling for a description an LLM ranks modules by. See protocol-spec 9.1.2.",
+              "default": null,
+              "minimum": 1
+            },
+            "documentation_max_length": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "description": "Maximum characters allowed in a module `documentation`. **null (the default) means no limit.** 5000 is the recommended ceiling. See protocol-spec 9.1.2.",
+              "default": null,
+              "minimum": 1
+            },
+            "tags_pattern": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Regular expression every binding `tag` must match. **null (the default) means no constraint.** The recommended value keeps a tag legible on every surface: lowercase, starting with a letter, digits and underscores after it. Defaulted OFF rather than to that pattern because enforcing it by default would ADD a rejection that does not exist today, for every project whose tags are capitalised or hyphenated. See protocol-spec 9.1.2.",
+              "default": null
+            },
+            "version_require_semver": {
+              "type": "boolean",
+              "description": "Whether a binding `version` must be SemVer. **false (the default) means no constraint**, for the same reason tags_pattern defaults to null: enabling it by default would newly reject binding files that load today. Recommended true for a project that publishes bindings. See protocol-spec 9.1.2.",
+              "default": false
+            }
+          }
+        },
+        "pipeline": {
+          "type": "object",
+          "description": "Pipeline step parse-time limits.",
+          "additionalProperties": false,
+          "properties": {
+            "step_name_max_length": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "description": "Maximum characters allowed in a pipeline step `name`. **null (the default) means no limit.** 64 is the recommended ceiling. See protocol-spec 9.1.2.",
+              "default": null,
+              "minimum": 1
+            },
+            "timeout_ms_max": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "description": "Maximum value allowed for a pipeline step `timeout_ms`. **null (the default) means no bound.** 300000 is the recommended ceiling. See protocol-spec 9.1.2.",
+              "default": null,
+              "minimum": 1
+            }
+          }
+        }
+      }
+    },
+    "IDMapConfig": {
+      "type": "object",
+      "description": "Cross-language ID mapping configuration.",
+      "additionalProperties": false,
+      "properties": {
+        "auto_detect": {
+          "type": "boolean",
+          "description": "Whether to automatically detect language from file extension.",
+          "default": true
+        },
+        "overrides": {
+          "type": ["string", "null"],
+          "x-apcore-path": true,
+          "description": "Path-typed (protocol-spec 9.2.1): the path of an ID map file, a YAML document whose `mappings` list holds `{file, id}` entries, `file` relative to the extension root (protocol-spec 2.2). null means no ID map; an empty value falls through to the next tier. An explicit API argument (for example Registry id_map_path) takes precedence over this key.",
+          "default": null,
+          "examples": [
+            "./id_map.yaml"
+          ]
+        }
+      }
+    },
+    "BindingsConfig": {
+      "type": "object",
+      "description": "Declarative binding-file discovery. See protocol-spec §5.12.6 and §9.1.1.",
+      "additionalProperties": false,
+      "properties": {
+        "dir": {
+          "type": "string",
+          "x-apcore-path": true,
+          "description": "Directory scanned for binding files.",
+          "default": "./bindings",
+          "examples": [
+            "./bindings"
+          ]
+        },
+        "pattern": {
+          "type": "string",
+          "description": "Pattern binding files must match within `dir`. Glob dialect, matched with algorithm A25 (protocol-spec 9.2.3) against each entry's FILENAME — `*` and `?` only, every other character literal, never recursive. Not path-typed: never resolved as a path itself.",
+          "x-apcore-pattern": "glob",
+          "default": "*.binding.yaml",
+          "examples": [
+            "*.binding.yaml"
+          ]
+        }
+      }
+    },
+    "SysModulesConfig": {
+      "$ref": "sys-modules.schema.json",
+      "description": "System module registration. Delegates to `sys-modules.schema.json`, which owns this namespace under protocol-spec §9.15.3, rather than restating its keys. This definition previously declared only `enabled` while being additionalProperties: false, so read literally it rejected `sys_modules.events.enabled` and every other documented subkey — harmless while nothing validated config, and a startup failure once `_config.strict` began enforcing the schema. A $ref rather than a copy: duplicating the sibling's keys here would reintroduce exactly the drift that splitting the file avoids. Cross-file $ref follows the precedent in sys-manifest-full.schema.json."
+    },
+    "StreamConfig": {
+      "type": "object",
+      "description": "Streaming chunk aggregation limits (Algorithm A24). Mirrors defaults.schema.json `stream`.",
+      "additionalProperties": false,
+      "properties": {
+        "max_merge_depth": {
+          "type": "integer",
+          "description": "Maximum recursion depth for deep-merging streaming chunks. Prevents denial-of-service via deeply nested payloads.",
+          "default": 32,
+          "minimum": 1
+        }
+      }
+    },
+    "ObsConfig": {
+      "type": "object",
+      "description": "Observability redaction rules. Registered as the `obs` configuration namespace (env prefix APCORE_OBS). See features/observability.md.",
+      "additionalProperties": false,
+      "properties": {
+        "redaction": {
+          "type": "object",
+          "description": "Declarative redaction rules applied by ContextLogger and the executor.",
+          "additionalProperties": false,
+          "properties": {
+            "regex_patterns": {
+              "type": "array",
+              "description": "Regular expressions matched case-insensitively against STRING field VALUES by UNANCHORED SEARCH — a value matches when the pattern occurs anywhere within it; write ^...$ for a whole-value match. A matching value is replaced by `replacement`. The rule applies to strings ONLY: a number, boolean, null, object or array is never tested and is never stringified in order to test it (protocol-spec 10.6.1 requirement 2) — the three host languages render the same non-string value three different ways, so a rule defined over that rendering would be three rules. Containers are descended into, so a string inside one is still reached. Patterns SHOULD stay inside the portable subset (no lookaround, no backreferences, no inline (?i) flags): those are exactly where the three engines disagree. A pattern that does not compile MUST NOT be dropped silently — see protocol-spec 9.2.3 requirement 6 and 10.6.1.",
+              "x-apcore-pattern": "regex",
+              "items": {
+                "type": "string"
+              },
+              "default": []
+            },
+            "sensitive_keys": {
+              "type": "array",
+              "description": "Matched case-insensitively against field NAMES, per entry: an entry containing `*` or `?` is a glob-dialect pattern matched with algorithm A25 (anchored, whole name); an entry containing neither is a plain substring match against the normalized name. `[`, `]`, `{`, `}` and `\\` are LITERALS, never a character class. The case fold applies to the pattern AND the name alike. See protocol-spec 10.6.1.",
+              "x-apcore-pattern": "glob",
+              "items": {
+                "type": "string"
+              },
+              "default": [
+                "_secret_*",
+                "password",
+                "passwd",
+                "secret",
+                "token",
+                "api_key",
+                "apikey",
+                "apiKey",
+                "access_key",
+                "private_key",
+                "authorization",
+                "auth",
+                "credential",
+                "cookie",
+                "session",
+                "bearer"
+              ],
+              "x-apcore-default-note": "The canonical 16-entry list of decision D-54 (features/observability.md). This property previously declared `default: []`, which contradicted the MUST that every SDK ship the 16-entry list when the key is absent. A schema is a machine-readable contract, and a generator or default table built from `[]` ships NO redaction by default on the one surface where that means credentials in plaintext. Setting the key to `[]` explicitly still disables key-based redaction; that is an override, not the default."
+            },
+            "replacement": {
+              "type": "string",
+              "description": "Token substituted in place of a redacted value.",
+              "default": "***REDACTED***"
+            }
+          }
+        }
+      }
+    },
+    "ConfigBusMeta": {
+      "type": "object",
+      "description": "Controls Config Bus behaviour itself (protocol-spec §9.6.3). Declared here because the root object is `additionalProperties: false` — without it, a legacy apcore.yaml that enables strict mode fails to validate against this very schema.",
+      "additionalProperties": false,
+      "properties": {
+        "strict": {
+          "type": "boolean",
+          "default": false,
+          "description": "When true: every top-level key (except `_config`) must correspond to a registered namespace, AND every key inside a framework section must be declared by this schema."
+        },
+        "allow_unknown": {
+          "type": "boolean",
+          "default": true,
+          "description": "Only relevant when `strict` is false. True: unknown NAMESPACE data is stored and readable but not validated. False: silently ignored. Does not apply to keys inside framework sections."
+        }
+      }
+    },
+    "ConfigurableStepFields": {
+      "type": "object",
+      "description": "Field overrides applicable to an already-constructed pipeline step. Exactly the four behavioural modifiers of protocol-spec §5.16.1: the remaining step entry fields are either structural (`name`, `type`, `handler`, `after`, `before`) or constructor arguments (`config`), and none of them means anything applied to a step that already exists. `requires` / `provides` are deliberately absent — a step's capability contract is declared by its implementation, and letting configuration rewrite it disables the PipelineDependencyError check that features/middleware-system.md states as a MUST.",
+      "additionalProperties": false,
+      "properties": {
+        "match_modules": {
+          "type": "array",
+          "description": "Module-ID patterns; restrict step to matching modules. Matched with algorithm A08 (protocol-spec 6.2) — `*` only, every other character literal.",
+          "x-apcore-pattern": "module-id",
+          "items": {
+            "type": "string"
+          }
+        },
+        "ignore_errors": {
+          "type": "boolean",
+          "description": "If true, step errors are logged but do not abort the pipeline.",
+          "default": false
+        },
+        "pure": {
+          "type": "boolean",
+          "description": "Marks the step as side-effect-free (enables caching).",
+          "default": false
+        },
+        "timeout_ms": {
+          "type": "integer",
+          "description": "Per-step timeout in milliseconds. 0 = no timeout. Max governed by apcore.validation.pipeline.timeout_ms_max.",
+          "minimum": 0,
+          "default": 0
+        }
+      }
+    }
+  }
+}

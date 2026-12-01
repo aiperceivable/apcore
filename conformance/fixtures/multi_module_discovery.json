@@ -1,0 +1,214 @@
+{
+  "description": "Multi-class discovery: ID derivation, snake_case conversion, conflict detection, and backward compatibility (PROTOCOL_SPEC §2.1.1). Opt-in is the per-class `multi_class` marker (D-107, spec v1.50.0); the file-level `multi_class_enabled` input these cases used to carry was the toggle decision-log D-06 withdrew, and pinning it kept all three SDKs passing against a model the spec says does not exist.",
+  "test_cases": [
+    {
+      "id": "single_class_id_unchanged",
+      "description": "A file with exactly one Module class must produce the base_id unchanged, regardless of multi_class mode",
+      "input": {
+        "file_path": "extensions/math/math_ops.py",
+        "extensions_root": "extensions",
+        "classes": [
+          {
+            "name": "MathOps",
+            "implements_module": true,
+            "multi_class": true
+          }
+        ]
+      },
+      "expected": {
+        "module_ids": [
+          "math.math_ops"
+        ],
+        "error": null
+      }
+    },
+    {
+      "id": "two_classes_distinct_ids",
+      "description": "Two Module classes in one file each receive a distinct ID with the correct snake_case class segment appended",
+      "input": {
+        "file_path": "extensions/math/math_ops.py",
+        "extensions_root": "extensions",
+        "classes": [
+          {
+            "name": "Addition",
+            "implements_module": true,
+            "multi_class": true
+          },
+          {
+            "name": "Subtraction",
+            "implements_module": true,
+            "multi_class": true
+          }
+        ]
+      },
+      "expected": {
+        "module_ids": [
+          "math.math_ops.addition",
+          "math.math_ops.subtraction"
+        ],
+        "error": null
+      }
+    },
+    {
+      "id": "class_name_snake_case_addition",
+      "description": "Class name 'Addition' converts to snake_case segment 'addition'",
+      "input": {
+        "class_name": "Addition"
+      },
+      "expected": {
+        "class_segment": "addition"
+      }
+    },
+    {
+      "id": "class_name_snake_case_math_ops",
+      "description": "Class name 'MathOps' converts to snake_case segment 'math_ops'",
+      "input": {
+        "class_name": "MathOps"
+      },
+      "expected": {
+        "class_segment": "math_ops"
+      }
+    },
+    {
+      "id": "class_name_snake_case_https_sender",
+      "description": "Class name 'HTTPSender' converts to snake_case segment 'http_sender'",
+      "input": {
+        "class_name": "HTTPSender"
+      },
+      "expected": {
+        "class_segment": "http_sender"
+      }
+    },
+    {
+      "id": "conflict_same_segment",
+      "description": "Two classes in the same file that produce the same snake_case segment must raise MODULE_ID_CONFLICT; no modules from the file are registered",
+      "input": {
+        "file_path": "extensions/math/math_ops.py",
+        "extensions_root": "extensions",
+        "classes": [
+          {
+            "name": "MyModule",
+            "implements_module": true,
+            "multi_class": true
+          },
+          {
+            "name": "My_Module",
+            "implements_module": true,
+            "multi_class": true
+          }
+        ]
+      },
+      "expected": {
+        "module_ids": [],
+        "error": {
+          "code": "MODULE_ID_CONFLICT",
+          "conflicting_segment": "my_module"
+        }
+      }
+    },
+    {
+      "id": "full_id_grammar_valid",
+      "description": "A single Module class in a deeply nested file yields the bare base_id (single-class identity guarantee), which must conform to the canonical_id grammar ^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$",
+      "input": {
+        "file_path": "extensions/executor/math/arithmetic.py",
+        "extensions_root": "extensions",
+        "classes": [
+          {
+            "name": "Addition",
+            "implements_module": true,
+            "multi_class": true
+          }
+        ]
+      },
+      "expected": {
+        "module_ids": [
+          "executor.math.arithmetic"
+        ],
+        "grammar_valid": true,
+        "error": null
+      }
+    },
+    {
+      "id": "disabled_by_default",
+      "description": "With multi_class disabled (default), a file with two Module classes is treated as a single-class file; the base_id is returned and the second class is ignored or an SDK-policy error is raised",
+      "input": {
+        "file_path": "extensions/math/math_ops.py",
+        "extensions_root": "extensions",
+        "classes": [
+          {
+            "name": "Addition",
+            "implements_module": true
+          },
+          {
+            "name": "Subtraction",
+            "implements_module": true
+          }
+        ]
+      },
+      "expected": {
+        "module_ids": [
+          "math.math_ops"
+        ],
+        "note": "Only the first qualifying class is loaded in single-class mode; the second is silently ignored or causes an error per SDK policy. The base_id is never suffixed."
+      }
+    },
+    {
+      "id": "unmarked_class_beside_marked_ones_is_not_registered",
+      "description": "D-147: once a file opts in, only the classes that carry the per-class marker receive IDs. This is the case the per-class model exists for (D-107): two participating classes beside a helper class that implements the Module interface but must not become a module. An implementation that gives every qualifying class an ID once any is marked registers `math.math_ops.helper` too; one that stops registering anything from a file with an unmarked class loses the two modules.",
+      "input": {
+        "file_path": "extensions/math/math_ops.py",
+        "extensions_root": "extensions",
+        "classes": [
+          {
+            "name": "Addition",
+            "implements_module": true,
+            "multi_class": true
+          },
+          {
+            "name": "Subtraction",
+            "implements_module": true,
+            "multi_class": true
+          },
+          {
+            "name": "Helper",
+            "implements_module": true,
+            "multi_class": false
+          }
+        ]
+      },
+      "expected": {
+        "module_ids": [
+          "math.math_ops.addition",
+          "math.math_ops.subtraction"
+        ],
+        "error": null
+      }
+    },
+    {
+      "id": "one_marked_class_beside_an_unmarked_one_keeps_its_segment",
+      "description": "D-147: a marked class's ID is always base_id.segment, whatever the number of marked classes, so marking a second class later never renames the first. The file has two Module classes, so the single-class identity rule (2.1.1 rule 5) does not apply. apcore-python dropped the unmarked class and then gave the one survivor the bare base_id.",
+      "input": {
+        "file_path": "extensions/math/math_ops.py",
+        "extensions_root": "extensions",
+        "classes": [
+          {
+            "name": "Addition",
+            "implements_module": true,
+            "multi_class": true
+          },
+          {
+            "name": "Helper",
+            "implements_module": true,
+            "multi_class": false
+          }
+        ]
+      },
+      "expected": {
+        "module_ids": [
+          "math.math_ops.addition"
+        ],
+        "error": null
+      }
+    }
+  ]
+}

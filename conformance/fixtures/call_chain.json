@@ -1,0 +1,152 @@
+{
+  "description": "Guard call chain safety (Algorithm A20)",
+  "test_cases": [
+    {
+      "id": "valid_chain",
+      "module_id": "c",
+      "call_chain": [
+        "a",
+        "b",
+        "c"
+      ],
+      "expected": "ok"
+    },
+    {
+      "id": "empty_chain",
+      "module_id": "a",
+      "call_chain": [],
+      "expected": "ok"
+    },
+    {
+      "id": "single_element",
+      "module_id": "a",
+      "call_chain": [
+        "a"
+      ],
+      "expected": "ok"
+    },
+    {
+      "id": "depth_exceeded",
+      "module_id": "mod.9",
+      "call_chain": [
+        "mod.0",
+        "mod.1",
+        "mod.2",
+        "mod.3",
+        "mod.4",
+        "mod.5",
+        "mod.6",
+        "mod.7",
+        "mod.8",
+        "mod.9"
+      ],
+      "max_call_depth": 5,
+      "expected_error": "CALL_DEPTH_EXCEEDED"
+    },
+    {
+      "id": "circular_detection",
+      "module_id": "a",
+      "call_chain": [
+        "a",
+        "b",
+        "a"
+      ],
+      "expected_error": "CIRCULAR_CALL"
+    },
+    {
+      "id": "frequency_exceeded",
+      "module_id": "a",
+      "call_chain": [
+        "a",
+        "a",
+        "a"
+      ],
+      "max_module_repeat": 2,
+      "expected_error": "CALL_FREQUENCY_EXCEEDED"
+    },
+    {
+      "id": "frequency_within_limit",
+      "module_id": "a",
+      "call_chain": [
+        "a",
+        "a"
+      ],
+      "max_module_repeat": 3,
+      "expected": "ok"
+    },
+    {
+      "id": "self_call_not_circular",
+      "module_id": "a",
+      "call_chain": [
+        "a",
+        "a"
+      ],
+      "max_module_repeat": 10,
+      "expected": "ok"
+    },
+    {
+      "id": "default_depth_32_ok",
+      "module_id": "mod.31",
+      "call_chain": [
+        "mod.0",
+        "mod.1",
+        "mod.2",
+        "mod.3",
+        "mod.4",
+        "mod.5",
+        "mod.6",
+        "mod.7",
+        "mod.8",
+        "mod.9",
+        "mod.10",
+        "mod.11",
+        "mod.12",
+        "mod.13",
+        "mod.14",
+        "mod.15",
+        "mod.16",
+        "mod.17",
+        "mod.18",
+        "mod.19",
+        "mod.20",
+        "mod.21",
+        "mod.22",
+        "mod.23",
+        "mod.24",
+        "mod.25",
+        "mod.26",
+        "mod.27",
+        "mod.28",
+        "mod.29",
+        "mod.30",
+        "mod.31"
+      ],
+      "expected": "ok"
+    },
+    {
+      "id": "floor_max_call_depth_below_one_rejected",
+      "module_id": "a",
+      "call_chain": [
+        "a"
+      ],
+      "max_call_depth": 0,
+      "expected_error": "GENERAL_INVALID_INPUT",
+      "note": "max_call_depth < 1 is invalid input and MUST be rejected before any chain inspection. Per D-84 (spec v1.49.0) all three SDKs raise the TYPED error carrying wire code GENERAL_INVALID_INPUT. This case previously read 'Python ValueError / TS Error / Rust ModuleError' — three per-language types for one condition, two of which no cross-language caller could catch. That is the divergence D-84 closed, so the case now pins one wire code instead of recording the split."
+    },
+    {
+      "id": "floor_max_module_repeat_below_one_rejected",
+      "module_id": "a",
+      "call_chain": [
+        "a"
+      ],
+      "max_call_depth": 32,
+      "max_module_repeat": 0,
+      "expected_error": "GENERAL_INVALID_INPUT",
+      "note": "max_module_repeat < 1 is invalid input and MUST be rejected before any chain inspection. Per D-84 (spec v1.49.0) all three SDKs raise the TYPED error carrying wire code GENERAL_INVALID_INPUT. This case previously read 'Python ValueError / TS Error / Rust ModuleError' — three per-language types for one condition, two of which no cross-language caller could catch. That is the divergence D-84 closed, so the case now pins one wire code instead of recording the split."
+    }
+  ],
+  "driver_contract": {
+    "map_the_wire_code_do_not_hardcode_a_class": "The negative half of this fixture is the model: apcore-python maps `expected_error` through `_CALL_CHAIN_ERROR_MAP` before asserting, so a fixture value the map does not know raises KeyError and the test goes red. That is why the negative cases are pinned and the positive ones are not — the same file contains both the right and the wrong pattern.",
+    "positive_cases_need_a_post_condition": "A case whose expectation is the sentinel `\"ok\"` means \"no error\", and a driver that merely calls the API satisfies it — an implementation that does nothing at all also passes. Positive cases MUST assert an OBSERVABLE POST-CONDITION: that the registration is now queryable, that the guard left the chain unchanged, that the value can be read back. Without one the case is exercised but proves nothing."
+  }
+}

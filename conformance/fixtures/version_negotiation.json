@@ -1,0 +1,70 @@
+{
+  "description": "Version negotiation (Algorithm A14)",
+  "test_cases": [
+    {
+      "id": "same_version",
+      "declared": "1.2.3",
+      "sdk": "1.2.3",
+      "expected": "1.2.3"
+    },
+    {
+      "id": "same_minor_declared_higher_patch",
+      "declared": "1.2.5",
+      "sdk": "1.2.3",
+      "expected": "1.2.5"
+    },
+    {
+      "id": "same_minor_sdk_higher_patch",
+      "declared": "1.2.3",
+      "sdk": "1.2.5",
+      "expected": "1.2.5"
+    },
+    {
+      "id": "backward_compat_returns_declared",
+      "declared": "1.2.0",
+      "sdk": "1.4.0",
+      "expected": "1.2.0"
+    },
+    {
+      "id": "prerelease_lower_than_release",
+      "declared": "1.2.3-alpha",
+      "sdk": "1.2.3",
+      "expected": "1.2.3"
+    },
+    {
+      "id": "major_mismatch_error",
+      "declared": "2.0.0",
+      "sdk": "1.0.0",
+      "expected_error": "VERSION_INCOMPATIBLE"
+    },
+    {
+      "id": "declared_minor_exceeds_sdk_error",
+      "declared": "1.5.0",
+      "sdk": "1.3.0",
+      "expected_error": "VERSION_INCOMPATIBLE"
+    },
+    {
+      "id": "invalid_version_error",
+      "declared": "not.valid",
+      "sdk": "1.0.0",
+      "expected_error": "PARSE_ERROR",
+      "description": "Invalid semver string should raise a parse error (language-specific: ValueError in Python, Error in TS, ParseError in Rust)"
+    },
+    {
+      "id": "zero_major",
+      "declared": "0.1.0",
+      "sdk": "0.1.2",
+      "expected": "0.1.2"
+    },
+    {
+      "id": "large_versions",
+      "declared": "99.100.200",
+      "sdk": "99.100.300",
+      "expected": "99.100.300"
+    }
+  ],
+  "driver_contract": {
+    "assert_the_wire_code": "`expected_error` is a wire code. The apcore-python driver asserted the class `VersionIncompatibleError` for one code and fell through to `pytest.raises(Exception)` for every other — the weakest possible assertion, satisfied by any error at all.",
+    "unknown_expectation_must_fail": "An expectation the driver does not recognise MUST be a hard FAILURE, never a skipped branch. Both shapes were found here: `if error_code == \"X\": ...` with no else, and `else: raises(Exception)` which accepts anything. Both turn a wrong fixture value into a passing test, so the contract becomes the driver's literal and the fixture is decoration. The pattern that works is in this repo already — pipeline_failfast_config's driver panics with \"teach the driver, do not skip it\" and has stayed honest through four rounds of new cases."
+  }
+}

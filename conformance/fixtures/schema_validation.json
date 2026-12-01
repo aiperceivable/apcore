@@ -1,0 +1,445 @@
+{
+  "description": "Cross-language schema validation edge cases (spec S4.15)",
+  "test_cases": [
+    {
+      "id": "valid_simple_object",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "age": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "input": {
+        "name": "Alice",
+        "age": 30
+      },
+      "expected_valid": true
+    },
+    {
+      "id": "missing_required_field",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "age": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "input": {
+        "age": 30
+      },
+      "expected_valid": false,
+      "expected_error_path": ""
+    },
+    {
+      "id": "wrong_type_string_for_integer",
+      "description": "String '123' where integer expected — behavior depends on coerce_types setting",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count"
+        ]
+      },
+      "input": {
+        "count": "123"
+      },
+      "expected_valid_strict": false,
+      "expected_valid_coerce": true,
+      "expected_coerced_value": 123
+    },
+    {
+      "id": "wrong_type_non_numeric_string",
+      "description": "Non-numeric string where integer expected — always invalid",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count"
+        ]
+      },
+      "input": {
+        "count": "abc"
+      },
+      "expected_valid": false,
+      "expected_error_path": "/count"
+    },
+    {
+      "id": "empty_schema_accepts_any_value",
+      "description": "Empty schema {} validates any value per JSON Schema Draft 2020-12. In apcore context, module input/output schemas MUST be type:object, but an empty schema itself imposes no constraints.",
+      "schema": {},
+      "input": {
+        "any_key": "any_value"
+      },
+      "expected_valid": true
+    },
+    {
+      "id": "empty_schema_accepts_string",
+      "description": "Empty schema {} accepts non-object values per Draft 2020-12 (always-true schema)",
+      "schema": {},
+      "input": "just a string",
+      "expected_valid": true
+    },
+    {
+      "id": "null_in_enum_allowed",
+      "description": "enum with null MUST allow null as valid value (spec S4.15)",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "active",
+              "inactive",
+              null
+            ]
+          }
+        }
+      },
+      "input": {
+        "status": null
+      },
+      "expected_valid": true
+    },
+    {
+      "id": "empty_required_array",
+      "description": "required: [] MUST be treated as no required fields (spec S4.15)",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "optional_field": {
+            "type": "string"
+          }
+        },
+        "required": []
+      },
+      "input": {},
+      "expected_valid": true
+    },
+    {
+      "id": "additional_properties_rejected_when_false",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "input": {
+        "name": "Alice",
+        "extra": "not_allowed"
+      },
+      "expected_valid": false,
+      "expected_error_path": ""
+    },
+    {
+      "id": "additional_properties_allowed_by_default",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "input": {
+        "name": "Alice",
+        "extra": "allowed"
+      },
+      "expected_valid": true
+    },
+    {
+      "id": "x_sensitive_field_present",
+      "description": "x-sensitive fields should be accepted during validation (redaction is separate)",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "password": {
+            "type": "string",
+            "x-sensitive": true
+          }
+        },
+        "required": [
+          "password"
+        ]
+      },
+      "input": {
+        "password": "secret123"
+      },
+      "expected_valid": true
+    },
+    {
+      "id": "unknown_x_extension_ignored",
+      "description": "Unknown x- extension keywords MUST be ignored during validation (spec S4.15)",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "x-custom-unknown": "should be ignored"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "input": {
+        "name": "Alice"
+      },
+      "expected_valid": true
+    },
+    {
+      "id": "nested_object_validation",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "address": {
+            "type": "object",
+            "properties": {
+              "city": {
+                "type": "string"
+              },
+              "zip": {
+                "type": "string",
+                "pattern": "^[0-9]{5}$"
+              }
+            },
+            "required": [
+              "city"
+            ]
+          }
+        }
+      },
+      "input": {
+        "address": {
+          "city": "NYC",
+          "zip": "12345"
+        }
+      },
+      "expected_valid": true
+    },
+    {
+      "id": "nested_object_invalid_pattern",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "address": {
+            "type": "object",
+            "properties": {
+              "zip": {
+                "type": "string",
+                "pattern": "^[0-9]{5}$"
+              }
+            }
+          }
+        }
+      },
+      "input": {
+        "address": {
+          "zip": "ABCDE"
+        }
+      },
+      "expected_valid": false,
+      "expected_error_path": "/address/zip"
+    },
+    {
+      "id": "array_items_validation",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "input": {
+        "tags": [
+          "a",
+          "b",
+          "c"
+        ]
+      },
+      "expected_valid": true
+    },
+    {
+      "id": "array_items_wrong_type",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "input": {
+        "tags": [
+          "a",
+          123,
+          "c"
+        ]
+      },
+      "expected_valid": false,
+      "expected_error_path": "/tags/1"
+    },
+    {
+      "id": "coerce_string_true_to_boolean",
+      "description": "The string 'true' is JSON's own spelling of a boolean, so the coercing knob MUST accept it. The strict half MUST reject it — R5 makes that a MUST at the module-invocation boundary and the knob is a separate path.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "flag": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "flag"
+        ]
+      },
+      "input": {
+        "flag": "true"
+      },
+      "expected_valid_strict": false,
+      "expected_valid_coerce": true,
+      "expected_coerced_value": true
+    },
+    {
+      "id": "coerce_string_false_to_boolean",
+      "description": "As above for 'false'. Both halves matter: an implementation that coerces every non-empty string to true passes the 'true' case and fails this one.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "flag": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "flag"
+        ]
+      },
+      "input": {
+        "flag": "false"
+      },
+      "expected_valid_strict": false,
+      "expected_valid_coerce": true,
+      "expected_coerced_value": false
+    },
+    {
+      "id": "coerce_rejects_shell_boolean_spellings",
+      "description": "'yes' MUST NOT be coerced to a boolean. apcore-rust and apcore-typescript shipped a twelve-spelling case-insensitive dialect — 'yes', 'on', 'y', 't', '1', '0' and negatives — that no document described; TYPE_MAPPING §11 now caps the set at JSON's two literals (apcore#95).",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "flag": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "flag"
+        ]
+      },
+      "input": {
+        "flag": "yes"
+      },
+      "expected_valid_strict": false,
+      "expected_valid_coerce": false
+    },
+    {
+      "id": "coerce_rejects_string_zero_for_boolean",
+      "description": "'0' MUST NOT be coerced to false. This is the sharpest case in the set: R5 makes the NUMBER 0 a MUST-reject for boolean, so an SDK accepting the string '0' put two of its own paths on opposite sides of one value.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "flag": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "flag"
+        ]
+      },
+      "input": {
+        "flag": "0"
+      },
+      "expected_valid_strict": false,
+      "expected_valid_coerce": false
+    },
+    {
+      "id": "coerce_is_case_sensitive_for_boolean",
+      "description": "'True' MUST NOT be coerced. The accepted spellings are JSON's, and JSON's boolean literals are lowercase.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "flag": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "flag"
+        ]
+      },
+      "input": {
+        "flag": "True"
+      },
+      "expected_valid_strict": false,
+      "expected_valid_coerce": false
+    },
+    {
+      "id": "coerce_rejects_fractional_string_for_integer",
+      "description": "'3.14' MUST NOT be coerced to an integer even though it parses as a number — the declared type is what bounds the coercion, not the string's parseability.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count"
+        ]
+      },
+      "input": {
+        "count": "3.14"
+      },
+      "expected_valid_strict": false,
+      "expected_valid_coerce": false
+    }
+  ],
+  "driver_contract": {
+    "this_section_pins_an_optional_api": "`expected_valid_coerce` pins the BEHAVIOUR of the library-level coercion knob, not its existence. TYPE_MAPPING §11 keeps offering the knob a MAY — an SDK with no coercing mode is conforming and its driver should skip these halves with that reason recorded in conformance/case_pinning_allowlist.json. All three SDKs currently offer it.",
+    "both_halves_or_neither": "Every case here states `expected_valid_strict` AND `expected_valid_coerce`. Asserting only the coercing half hides the failure this fixture is for: the strict path and the knob answering the same way. R5 requires the strict half to reject every one of these inputs.",
+    "negative_spellings_are_the_point": "Four of the boolean cases assert a spelling that MUST NOT coerce. A fixture carrying only `\"true\"` is satisfied by an implementation that coerces any non-empty string, which is close to what two SDKs actually shipped."
+  }
+}

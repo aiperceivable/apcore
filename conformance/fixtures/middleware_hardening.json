@@ -1,0 +1,173 @@
+{
+  "description": "Middleware architecture hardening conformance: context namespacing, CircuitBreakerMiddleware state machine, TracingMiddleware span lifecycle, and async handler detection (Issue #42).",
+  "test_cases": [
+    {
+      "id": "context_namespace_apcore_prefix",
+      "description": "Framework middleware writing a key with the _apcore.* prefix is valid and must not produce a warning or error.",
+      "input": {
+        "writer": "framework",
+        "key": "_apcore.mw.logging.start_time",
+        "value": 1714262400.0
+      },
+      "expected": {
+        "valid": true,
+        "warning": false,
+        "error": false
+      }
+    },
+    {
+      "id": "context_namespace_ext_prefix",
+      "description": "User extension middleware writing a key with the ext.* prefix is valid and must not produce a warning or error.",
+      "input": {
+        "writer": "user",
+        "key": "ext.my_company.request_id",
+        "value": "req-abc123"
+      },
+      "expected": {
+        "valid": true,
+        "warning": false,
+        "error": false
+      }
+    },
+    {
+      "id": "context_namespace_violation",
+      "description": "User middleware attempting to write a key with the _apcore.* prefix must produce a warning or error \u2014 this is a namespace violation.",
+      "input": {
+        "writer": "user",
+        "key": "_apcore.mw.tracing.spans",
+        "value": "user-injected"
+      },
+      "expected": {
+        "valid": false,
+        "warning": true
+      }
+    },
+    {
+      "id": "circuit_breaker_opens_at_threshold",
+      "description": "When the error rate in the rolling window exceeds open_threshold, the circuit must transition to OPEN.",
+      "input": {
+        "module_id": "executor.payment.charge",
+        "caller_id": "orchestrator.billing",
+        "open_threshold": 0.5,
+        "window_size": 10,
+        "errors_in_window": 6,
+        "successes_in_window": 4
+      },
+      "expected": {
+        "circuit_state": "OPEN",
+        "event_emitted": "apcore.circuit.opened"
+      }
+    },
+    {
+      "id": "circuit_breaker_short_circuits_open",
+      "description": "A call attempted while the circuit is in OPEN state must be short-circuited and raise CircuitBreakerOpenError without reaching the module.",
+      "input": {
+        "module_id": "executor.payment.charge",
+        "caller_id": "orchestrator.billing",
+        "circuit_state": "OPEN",
+        "recovery_window_ms": 30000,
+        "ms_since_opened": 5000
+      },
+      "expected": {
+        "module_reached": false,
+        "error_code": "CIRCUIT_BREAKER_OPEN",
+        "error_class_name_is_not_the_contract": "apcore-python names the class CircuitBreakerOpenError; apcore-rust has no such type, only ErrorCode::CircuitBreakerOpen. Only the wire code is assertable in all three."
+      }
+    },
+    {
+      "id": "circuit_breaker_half_open_probe",
+      "description": "After recovery_window_ms has elapsed since the circuit opened, the circuit must transition to HALF_OPEN and allow exactly one probe call through.",
+      "input": {
+        "module_id": "executor.payment.charge",
+        "caller_id": "orchestrator.billing",
+        "circuit_state": "OPEN",
+        "recovery_window_ms": 30000,
+        "ms_since_opened": 35000
+      },
+      "expected": {
+        "circuit_state": "HALF_OPEN",
+        "probe_call_allowed": true,
+        "max_concurrent_probes": 1
+      }
+    },
+    {
+      "id": "circuit_breaker_closes_on_success",
+      "description": "A successful probe call in HALF_OPEN state must transition the circuit back to CLOSED and emit apcore.circuit.closed.",
+      "input": {
+        "module_id": "executor.payment.charge",
+        "caller_id": "orchestrator.billing",
+        "circuit_state": "HALF_OPEN",
+        "probe_result": "success"
+      },
+      "expected": {
+        "circuit_state": "CLOSED",
+        "event_emitted": "apcore.circuit.closed"
+      }
+    },
+    {
+      "id": "tracing_noop_without_otel",
+      "description": "TracingMiddleware must not raise any error when the OpenTelemetry SDK is not installed; it must silently operate as a no-op.",
+      "input": {
+        "module_id": "executor.email.send_email",
+        "caller_id": "orchestrator.notifications",
+        "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+        "otel_available": false
+      },
+      "expected": {
+        "error_raised": false,
+        "span_created": false,
+        "execution_continues": true
+      }
+    },
+    {
+      "id": "async_detection_coroutine_function",
+      "description": "inspect.iscoroutinefunction() must return true for an async def function and false for a plain def function.",
+      "input": {
+        "language": "python",
+        "handler_type": "coroutine_function",
+        "detection_method": "inspect.iscoroutinefunction"
+      },
+      "expected": {
+        "is_async": true,
+        "incorrect_method_result": {
+          "method": "isawaitable",
+          "result_on_uncalled_function": false,
+          "note": "isawaitable() always returns false for uncalled functions; must not be used for async detection"
+        }
+      }
+    },
+    {
+      "id": "remove_clears_the_duplicate_identity_entry",
+      "description": "D-114: `use(m)` / `remove(m)` / `use(m)` emits NO duplicate-identity warning on the second `use`. The registry records the FIRST registration so a duplicate can be traced back to it; a stale entry corrupts that record in both directions \u2014 it names a registration that no longer exists, and it hides a genuine duplicate behind a warning the operator has learned to ignore.",
+      "input": {
+        "sequence": [
+          "use",
+          "remove",
+          "use"
+        ],
+        "middleware_name": "audit"
+      },
+      "expected": {
+        "duplicate_warnings": 0
+      }
+    },
+    {
+      "id": "use_twice_still_warns_about_the_duplicate",
+      "description": "The control for the case above. Without it an SDK that simply stopped warning passes, and the decision is about CLEARING the entry on removal, not about dropping the warning.",
+      "input": {
+        "sequence": [
+          "use",
+          "use"
+        ],
+        "middleware_name": "audit"
+      },
+      "expected": {
+        "duplicate_warnings": 1
+      }
+    }
+  ],
+  "driver_contract": {
+    "assert_the_wire_code": "Cross-language cases state their expected failure as `error_code`, the wire string, never a class name. `circuit_breaker_short_circuits_open` asserted `CircuitBreakerOpenError`, a Python/TypeScript class apcore-rust cannot have \u2014 Rust models these as `ErrorCode` variants \u2014 so no Rust driver could ever satisfy it. Cases carrying an explicit `language` field are the exception: they assert that language's API shape, and a type name there is the thing under test rather than a stand-in for the contract.",
+    "tracing_is_specified_once": "`tracing_span_created` was removed. It pinned middleware-system.md \u00a71.3, which required a span named `module_id` and a single span id in `_apcore.mw.tracing.span_id`. Both contradicted the surviving contract: protocol-spec.md \u00a712 and conformance T08-007 require the span name `apcore.module.execute` with the module id as an attribute (a span name per module is high-cardinality, which OpenTelemetry's semantic conventions advise against), and observability.md stores a STACK in `_apcore.mw.tracing.spans` because modules call modules and a single slot is overwritten on the first nested call. \u00a71.3 is withdrawn. TracingMiddleware's span contract is asserted where it is specified \u2014 see the observability fixtures and T08-007 \u2014 not here."
+  }
+}

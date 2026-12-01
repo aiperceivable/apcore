@@ -1,0 +1,353 @@
+name: Conformance integrity
+
+# The doc repo owns the canonical schemas and the conformance fixtures the SDKs
+# drive. These checks guard the seam between them: a fixture that has drifted
+# from schemas/ is worse than no fixture, because three SDKs will be validated
+# against a stale contract and report green.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "schemas/**"
+      - "conformance/**"
+      - "docs/**"
+      - "examples/**"
+      - "README.md"
+      - "CONTRIBUTING.md"
+      - "llms.txt"
+      - ".github/workflows/conformance-integrity.yml"
+  pull_request:
+    paths:
+      - "schemas/**"
+      - "conformance/**"
+      - "docs/**"
+      - "examples/**"
+      - "README.md"
+      - "CONTRIBUTING.md"
+      - "llms.txt"
+      - ".github/workflows/conformance-integrity.yml"
+
+jobs:
+  integrity:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install validator
+        # `pyyaml` is not optional: check_examples_against_schemas.py parses
+        # examples/acl/*.yaml, and without it the step exits 1 with
+        # "missing dependency: No module named 'yaml'". That guard was added to
+        # catch schema-vs-example drift and had never once run in CI, because
+        # this line listed only the two packages the script's own import guard
+        # already assumed ("CI installs both").
+        run: pip install --quiet jsonschema referencing pyyaml
+
+      - name: Every schema is valid Draft 2020-12
+        run: |
+          python3 - <<'PY'
+          import glob, json, sys
+          from jsonschema import Draft202012Validator
+          bad = 0
+          for path in sorted(glob.glob("schemas/*.schema.json")):
+              doc = json.load(open(path))
+              if doc.get("$schema") != "https://json-schema.org/draft/2020-12/schema":
+                  print(f"{path}: $schema is not Draft 2020-12", file=sys.stderr); bad += 1
+              try:
+                  Draft202012Validator.check_schema(doc)
+              except Exception as exc:
+                  print(f"{path}: {exc}", file=sys.stderr); bad += 1
+          sys.exit(1 if bad else 0)
+          PY
+
+      - name: The spec's own canonical config validates against its own schema
+        run: |
+          python3 - <<'PY'
+          import glob, json, os, sys
+          from jsonschema import Draft202012Validator
+          from referencing import Registry, Resource
+          from referencing.jsonschema import DRAFT202012
+          # PROTOCOL_SPEC 9.1's worked example. If the schema rejects it, one of
+          # the two is wrong and users copying the example get a config error.
+          cfg = {
+              "version": "1.0.0",
+              "project": {"name": "my-ai-project", "version": "0.1.0"},
+              "extensions": {"root": "./extensions", "auto_discover": True,
+                             "lazy_load": True, "max_depth": 8,
+                             "follow_symlinks": False,
+                             "ignore_patterns": ["*.test.*"]},
+              "schema": {"root": "./schemas", "strategy": "yaml_first",
+                         "max_ref_depth": 32},
+              "acl": {"root": "./acl", "default_effect": "deny"},
+              "executor": {"default_timeout": 30000, "global_timeout": 60000,
+                           "max_call_depth": 32, "max_module_repeat": 3},
+              "observability": {"tracing": {"enabled": True, "sampling_rate": 1.0,
+                                            "exporter": "stdout"},
+                                "metrics": {"enabled": True, "exporter": "stdout"}},
+              "bindings": {"dir": "./bindings", "pattern": "*.binding.yaml"},
+              "sys_modules": {"enabled": False},
+              "stream": {"max_merge_depth": 32},
+          }
+          schema = json.load(open("schemas/apcore-config.schema.json"))
+          # Resolve sibling schemas from disk. `$id` is a canonical identifier,
+          # not a fetch instruction — without a local registry the validator tries
+          # to reach apcore.dev over the network and CI fails on a defect that
+          # is not in the schema. $defs/SysModulesConfig $refs
+          # sys-modules.schema.json, which owns that namespace under §9.15.3.
+          # Registered under both basename and $id: the relative $ref resolves
+          # against apcore-config's own $id, the basename covers a bare lookup.
+          resources = []
+          for path in glob.glob("schemas/*.schema.json"):
+              doc = json.load(open(path))
+              res = Resource.from_contents(doc, default_specification=DRAFT202012)
+              resources.append((os.path.basename(path), res))
+              if "$id" in doc:
+                  resources.append((doc["$id"], res))
+          registry = Registry().with_resources(resources)
+          errors = sorted(Draft202012Validator(schema, registry=registry).iter_errors(cfg),
+                          key=lambda e: list(e.path))
+          for err in errors:
+              print(f"{list(err.path)}: {err.message}", file=sys.stderr)
+          sys.exit(1 if errors else 0)
+          PY
+
+      - name: Every fixture parses and is listed in the inventory
+        run: |
+          python3 - <<'PY'
+          import glob, json, os, re, sys
+          readme = open("conformance/README.md").read()
+          inventory = open("docs/spec/conformance.md").read()
+          bad, total = 0, 0
+          for path in sorted(glob.glob("conformance/fixtures/*.json")):
+              name = os.path.basename(path)
+              try:
+                  total += len(json.load(open(path)).get("test_cases", []))
+              except Exception as exc:
+                  print(f"{path}: {exc}", file=sys.stderr); bad += 1; continue
+              if name not in readme:
+                  print(f"{name}: absent from conformance/README.md", file=sys.stderr); bad += 1
+              if name[:-5] not in inventory:
+                  print(f"{name}: absent from conformance.md 8.1", file=sys.stderr); bad += 1
+                  continue
+              # The inventory prints a per-fixture case count. Checking only that
+              # the name appears leaves that number free to drift, and it had:
+              # 8 of 60 rows were wrong, in both directions, while this step
+              # passed. A count nobody verifies reads as coverage in every
+              # review and every inventory built from it.
+              cases = len(json.load(open(path)).get("test_cases", []))
+              m = re.search(rf"\[`{re.escape(name[:-5])}`\]\([^)]*\)\s*\|\s*(\d+)\s*\|",
+                            inventory)
+              if not m:
+                  print(f"{name}: no case-count cell in conformance.md 8.1", file=sys.stderr)
+                  bad += 1
+              elif int(m.group(1)) != cases:
+                  print(f"{name}: conformance.md says {m.group(1)} cases, fixture has {cases}",
+                        file=sys.stderr)
+                  bad += 1
+          # The inventory's Total row is the number quoted in release notes and
+          # governance issues. It was 646 against an actual 657 — the eight
+          # per-fixture drifts above, compounded.
+          m = re.search(r"\|\s*\*\*Total\*\*\s*\|\s*\*\*(\d+)\*\*", inventory)
+          if not m:
+              print("conformance.md 8.1 has no Total row", file=sys.stderr); bad += 1
+          elif int(m.group(1)) != total:
+              print(f"conformance.md Total says {m.group(1)}, fixtures hold {total}",
+                    file=sys.stderr)
+              bad += 1
+          files = len(glob.glob("conformance/fixtures/*.json"))
+          m = re.search(r"\|\s*\*\*Total\*\*\s*\|\s*\*\*\d+\*\*\s*\|\s*\*\*(\d+) fixtures\*\*",
+                        inventory)
+          if not m:
+              print("conformance.md 8.1 Total row has no fixture-count cell", file=sys.stderr)
+              bad += 1
+          elif int(m.group(1)) != files:
+              print(f"conformance.md Total row says {m.group(1)} fixtures, there are {files}",
+                    file=sys.stderr)
+              bad += 1
+          # conformance.md 8 opens by quoting BOTH numbers in prose and asserting
+          # that "these two numbers are checked against the fixtures themselves
+          # by conformance-integrity". They were not: the sentence read 72 files
+          # / 843 cases against an actual 80 / 982. A sentence claiming a guard
+          # is not the guard.
+          m = re.search(r"ships \*\*(\d+) cross-language fixture files\*\* under "
+                        r"`conformance/fixtures/` covering \*\*(\d+) test cases\*\*",
+                        inventory)
+          if not m:
+              print("conformance.md 8 no longer states its fixture-file / case counts",
+                    file=sys.stderr)
+              bad += 1
+          elif (int(m.group(1)), int(m.group(2))) != (files, total):
+              print(f"conformance.md 8 prose says {m.group(1)} files / {m.group(2)} cases, "
+                    f"there are {files} / {total}", file=sys.stderr)
+              bad += 1
+          print(f"{files} fixtures, {total} cases")
+          sys.exit(1 if bad else 0)
+          PY
+
+      - name: The repo's own examples validate against the repo's own schemas
+        # schemas/ is canonical, but nothing checked that the files this
+        # repository ships satisfy it. examples/acl/agent-tool-governance.yaml
+        # failed acl-config.schema.json in three ways at once — a schema nobody
+        # validates against drifts, and it drifts in the direction that makes
+        # any tooling generated from it wrong.
+        run: python3 conformance/check_examples_against_schemas.py
+
+      - name: Documented config `version:` is a format version, not an SDK release
+        # §9.6 carried 0.14.0 across seven blocks, config-bus.md 0.15.0, and
+        # apcore-typescript's README 0.26.0 — three values for one field, none
+        # of them a configuration version, each stale the moment the next
+        # release shipped. A reader copies the number and takes it for
+        # something they must keep in step with their dependency.
+        run: python3 conformance/check_config_version_examples.py --sdk-root ..
+
+      - name: config_key_governance.json is in sync with schemas/
+        run: python3 conformance/generate_config_key_governance.py
+
+      - name: No `sys.` module-ID namespace
+        # The control plane is `system.*`; `sys` is not reserved. In prose that
+        # misnames a module; in an ACL rule it is a pattern matching nothing,
+        # skipped in silence — a deny rule protecting the management surface
+        # that protects nothing. The same misspelling independently reached six
+        # places in this repo and three in the MCP adapters (apcore#98,
+        # apcore-mcp#14), which is the rate that justifies a guard over edits.
+        run: python3 conformance/check_module_namespace.py
+
+  doc-examples:
+    # Documentation examples are the onboarding API. This job resolves every
+    # symbol they import against the real SDKs — the check that would have
+    # caught the ~120 broken examples found in the 0.26 audit, none of which
+    # cross-language review could see because all three tabs were consistently
+    # wrong.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: apcore
+
+      - uses: actions/checkout@v4
+        with:
+          repository: aiperceivable/apcore-python
+          path: apcore-python
+        continue-on-error: true
+
+      - uses: actions/checkout@v4
+        with:
+          repository: aiperceivable/apcore-typescript
+          path: apcore-typescript
+        continue-on-error: true
+
+      - uses: actions/checkout@v4
+        with:
+          repository: aiperceivable/apcore-rust
+          path: apcore-rust
+        continue-on-error: true
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Every symbol the docs import resolves against the SDK
+        working-directory: apcore
+        run: python3 conformance/check_doc_examples.py --sdk-root ..
+
+      - name: Every `expected` key is asserted by a driver
+        working-directory: apcore
+        # --strict, because the backlog is closed: every top-level `expected`
+        # key is asserted by at least one driver. A key no driver reads is not
+        # a contract — it reads as covered everywhere while nothing is checked.
+        #
+        # LANDING ORDER: this step checks out the three SDKs as siblings, so a
+        # fixture that gains a new `expected` key reds this job until every
+        # driver asserts it. That is the guard working, not a flake — land the
+        # SDK drivers with, or before, the fixture. (The count that used to be
+        # quoted here read 378 against an actual 388; a number nobody verifies
+        # is the exact failure the conformance inventory had.)
+        # This is the guard that would have caught `wrapped_in`, declared by the
+        # fixture and read by nobody, which let the MiddlewareChainError
+        # wrapping be removed from two SDKs with every test still green.
+        run: python3 conformance/check_expected_keys_read.py --strict --sdk-root ..
+
+      # The probes below EXECUTE apcore-python. Without its runtime
+      # dependencies every probe raises ImportError, and this job's whole point
+      # — "the key reaches a consumer" is proven behaviourally, not by grep —
+      # collapses into a checker that cannot run. Pinned to apcore-python's own
+      # `dependencies` list, which is where they are declared.
+      - name: Install the SDK runtime dependencies the probes need
+        run: pip install --quiet "pydantic>=2.7,<3" "pyyaml>=6.0,<7" "jsonschema>=4.21,<5"
+
+      - name: Every declared config key reaches a consumer
+        working-directory: apcore
+        # config_key_governance.json pins that every declared key is ACCEPTED. It
+        # is generated FROM schemas/, so a key wrong in the schema and in all
+        # three SDKs identically is invisible to it — the same blind spot the
+        # pattern corpus had in #116/#117. Nothing pinned that any key is READ,
+        # and 29 of 61 were not (#118): registered in three key surfaces,
+        # schema-declared, env-overridable, documented with a default, inert.
+        #
+        # Runs in THIS job, not the integrity job, because its probes execute
+        # against the apcore-python checkout this job already has. Probes must
+        # observe an effect OUTSIDE Config: four observability.* keys round-trip
+        # through Config perfectly and are consumed by nothing, so a set-then-get
+        # check — the one anybody would write — passes on all four.
+        run: python3 conformance/check_config_key_consumers.py --sdk-root ..
+
+      - name: The ratchet ledger rejects every way around it
+        working-directory: apcore
+        # The ratchet's "may fall, may not rise" lived in a code comment, and the
+        # first raise under it was made in the same commit that changed the number.
+        # A ceiling now has to equal the last entry of an append-only ledger, so a
+        # rise means appending a record of what moved and why. That enforcement is
+        # itself only as good as its own tests: this asserts each bypass is rejected
+        # FOR ITS OWN REASON, and that tightening a ceiling stays a one-line change.
+        run: python3 conformance/check_config_key_consumers.py --self-test
+
+      - name: Every fixture is driven by all three SDKs
+        working-directory: apcore
+        # --strict, because the backlog is closed: all 60 fixtures are driven by
+        # apcore-python, apcore-typescript AND apcore-rust. A fixture only two
+        # SDKs load proves two implementations agree, not three — and it reads
+        # as covered in every inventory. Strict keeps a new fixture from landing
+        # undriven, which is how the backlog accumulated in the first place.
+        run: python3 conformance/check_driver_coverage.py --strict --sdk-root ..
+
+
+      - name: Every behavioural decision names an executed case
+        working-directory: apcore
+        # --strict, because the ratchet reached ZERO: all 44 behavioural
+        # decisions from the 2026-09 deep-chain audit are pinned by an executed
+        # case or by per-SDK tests covering every SDK they bind. The backlog
+        # this ran without --strict for is closed, so a NEW decision landing
+        # unpinned is now a build failure rather than a number that went up.
+        #
+        # The map's integrity is enforced either way: a case reference that
+        # stops resolving, a named SDK test whose file or test function is
+        # gone, or a decision named in the spec and missing from the map are
+        # all failures. Those were never backlog — they are the map claiming
+        # coverage it does not have, the exact failure this audit spent three
+        # corrections on (D-125, D-126, and D-106's authority attribution).
+        run: python3 conformance/check_decision_coverage.py --strict --sdk-root ..
+
+      - name: A clause one SDK disabled is a claim about that SDK
+        working-directory: apcore
+        # NOT --strict: 24 clauses are disabled in one SDK and live in another,
+        # and several are real API differences rather than defects. What this
+        # DOES enforce is that the set cannot grow, and that the RECORD cannot
+        # go stale — an entry describing a gap that has closed fails, because
+        # that is exactly what this guard was written after finding twice:
+        # `async_tasks.save.error.TASK_STORE_UNAVAILABLE` stayed skipped in two
+        # SDKs after D-92 required the symbol it said was missing, and
+        # `cancellation.raise_if_cancelled.*` stayed skipped in apcore-typescript
+        # after this audit's own implementation added the method. A skip is
+        # green, so neither turned anything red.
+        # The detector self-test runs first and on every invocation. A guard
+        # whose detector misreads one suite's convention reports ZERO gaps for
+        # that SDK and looks clean, which is strictly worse than no guard: the
+        # window was a fixed 3-line lookbehind and read EVERY `#[ignore]`d
+        # clause in apcore-rust as live, plus apcore-python's multi-line
+        # `@pytest.mark.skip`. Both directions are pinned in SELF_TEST.
+        run: |
+          python3 conformance/check_skip_asymmetry.py --self-test
+          python3 conformance/check_skip_asymmetry.py --sdk-root ..

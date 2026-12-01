@@ -1,0 +1,47 @@
+{
+  "description": "Pipeline execution hardening: fail-fast, replace-step, run_until termination",
+  "test_cases": [
+    {
+      "id": "fail_fast_on_step_error",
+      "description": "Pipeline stops at failing step when ignore_errors is false",
+      "input": { "step": "input_validation", "raises": true, "ignore_errors": false },
+      "expected": { "stopped": true, "steps_executed": ["context_creation", "module_lookup", "input_validation"], "error_code": "PIPELINE_STEP_ERROR" }
+    },
+    {
+      "id": "continue_on_ignored_error",
+      "description": "Pipeline continues when step has ignore_errors: true",
+      "input": { "step": "input_validation", "raises": true, "ignore_errors": true },
+      "expected": { "stopped": false, "continued": true }
+    },
+    {
+      "id": "replace_semantic_no_duplicate",
+      "description": "Configuring an existing step replaces it, not duplicates it",
+      "input": { "configure_step": "input_validation", "times": 2 },
+      "expected": { "step_count_for_name": 1 }
+    },
+    {
+      "id": "run_until_stops_early",
+      "description": "Pipeline halts when run_until predicate returns true after step N",
+      "input": { "run_until_after": "module_lookup" },
+      "expected": { "last_step_executed": "module_lookup", "steps_after_skipped": true }
+    },
+    {
+      "id": "step_lookup_is_not_linear",
+      "description": "Pipeline step resolution uses O(1) lookup (verified by implementation)",
+      "input": { "step_count": 11 },
+      "expected": { "lookup_complexity": "O(1)" }
+    },
+    {
+      "id": "step_timeout_raises_module_timeout",
+      "description": "D-142 (PROTOCOL_SPEC 5.16.1): a step that runs past its `timeout_ms` fails with MODULE_TIMEOUT, and that is the code the caller of call() receives — the same code a module timeout carries. Driver: insert a custom step named `slow_step` after `module_lookup` whose body waits `sleep_ms` (the language's ordinary non-blocking wait), configure it with `timeout_ms`, register a trivial module and call it through Executor.call. apcore-typescript's step timer rejected with a plain Error, which reached the caller as MODULE_EXECUTE_ERROR.",
+      "input": {"custom_step": {"name": "slow_step", "after": "module_lookup", "sleep_ms": 1000}, "timeout_ms": 50},
+      "expected": {"call_error_code": "MODULE_TIMEOUT"}
+    },
+    {
+      "id": "step_within_its_timeout_runs",
+      "description": "The control for the case above: the same step finishing inside its `timeout_ms` does not fail the call.",
+      "input": {"custom_step": {"name": "slow_step", "after": "module_lookup", "sleep_ms": 10}, "timeout_ms": 2000},
+      "expected": {"call_succeeds": true}
+    }
+  ]
+}

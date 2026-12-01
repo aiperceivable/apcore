@@ -1,0 +1,363 @@
+{
+  "description": "System modules hardening: config persistence, contextual audit trail, Prometheus UsageCollector metrics, path-filter reload, and startup failure handling. Closes Issue #45.",
+  "test_cases": [
+    {
+      "id": "overrides_persisted_on_update",
+      "description": "update_config with overrides_path configured writes the change to the YAML overrides file",
+      "setup": {
+        "overrides_path": "/tmp/apcore_test_overrides.yaml",
+        "initial_overrides_file": null
+      },
+      "action": {
+        "module_id": "system.control.update_config",
+        "input": {
+          "key": "executor.default_timeout",
+          "value": 60000,
+          "reason": "increase timeout for tests"
+        }
+      },
+      "expected": {
+        "call_success": true,
+        "overrides_file_written": true,
+        "overrides_file_contains": {
+          "executor.default_timeout": 60000
+        }
+      }
+    },
+    {
+      "id": "overrides_loaded_on_startup",
+      "description": "When overrides.yaml exists on startup, its values are applied after the base config",
+      "setup": {
+        "base_config": {
+          "executor.default_timeout": 30000
+        },
+        "overrides_file_content": {
+          "executor.default_timeout": 60000
+        }
+      },
+      "expected": {
+        "resolved_value": {
+          "key": "executor.default_timeout",
+          "value": 60000
+        },
+        "base_not_modified": true
+      }
+    },
+    {
+      "id": "audit_entry_records_actor",
+      "description": "update_config call with context.identity set produces an audit entry with actor_id from context.identity.id",
+      "setup": {
+        "audit_store": "InMemoryAuditStore"
+      },
+      "action": {
+        "module_id": "system.control.update_config",
+        "input": {
+          "key": "executor.default_timeout",
+          "value": 45000,
+          "reason": "audit trail test"
+        },
+        "context_identity": {
+          "id": "user-abc-123",
+          "type": "user"
+        }
+      },
+      "expected": {
+        "audit_entries_count": 1,
+        "audit_entry": {
+          "action": "update_config",
+          "target_module_id": "system.control.update_config",
+          "actor_id": "user-abc-123",
+          "actor_type": "user"
+        },
+        "timestamp_present": true,
+        "trace_id_present": true
+      }
+    },
+    {
+      "id": "audit_entry_records_change",
+      "description": "toggle_feature call produces an audit entry with before/after values in the change field",
+      "setup": {
+        "audit_store": "InMemoryAuditStore",
+        "initial_module_state": {
+          "module_id": "risky.module",
+          "enabled": true
+        }
+      },
+      "action": {
+        "module_id": "system.control.toggle_feature",
+        "input": {
+          "module_id": "risky.module",
+          "enabled": false,
+          "reason": "maintenance window"
+        },
+        "context_identity": {
+          "id": "svc-deploy-agent",
+          "type": "service"
+        }
+      },
+      "expected": {
+        "audit_entries_count": 1,
+        "audit_entry": {
+          "action": "toggle_feature",
+          "target_module_id": "risky.module",
+          "actor_id": "svc-deploy-agent",
+          "actor_type": "service",
+          "change": {
+            "before": true,
+            "after": false
+          }
+        }
+      }
+    },
+    {
+      "id": "prometheus_usage_exports_calls_total",
+      "description": "When Prometheus is enabled and UsageCollector has call data, GET /metrics includes apcore_usage_calls_total",
+      "setup": {
+        "observability_prometheus_enabled": true,
+        "usage_collector_data": [
+          {
+            "module_id": "math.add",
+            "call_count": 5000,
+            "error_count": 2,
+            "status_breakdown": {
+              "success": 4998,
+              "error": 2
+            }
+          }
+        ]
+      },
+      "expected": {
+        "metrics_endpoint_contains": [
+          "apcore_usage_calls_total{module_id=\"math.add\",status=\"success\"}",
+          "apcore_usage_calls_total{module_id=\"math.add\",status=\"error\"}",
+          "apcore_usage_error_rate{module_id=\"math.add\"}",
+          "apcore_usage_p99_latency_ms{module_id=\"math.add\"}"
+        ],
+        "export_within_timeout_ms": 1000
+      }
+    },
+    {
+      "id": "reload_with_path_filter",
+      "description": "reload_module with path_filter 'executor.*' reloads all modules matching the pattern in dependency topological order",
+      "setup": {
+        "registered_modules": [
+          "executor.email.send",
+          "executor.math.add",
+          "executor.pdf.render",
+          "orchestrator.main"
+        ]
+      },
+      "action": {
+        "module_id": "system.control.reload_module",
+        "input": {
+          "path_filter": "executor.*",
+          "reload_dependents": false,
+          "reason": "bulk reload after deploy"
+        }
+      },
+      "expected": {
+        "call_success": true,
+        "reloaded_modules": [
+          "executor.email.send",
+          "executor.math.add",
+          "executor.pdf.render"
+        ],
+        "not_reloaded": [
+          "orchestrator.main"
+        ],
+        "reload_order": "topological"
+      }
+    },
+    {
+      "id": "reload_module_id_and_filter_conflict",
+      "description": "Providing both module_id and path_filter to reload_module raises MODULE_RELOAD_CONFLICT",
+      "action": {
+        "module_id": "system.control.reload_module",
+        "input": {
+          "module_id": "executor.email.send",
+          "path_filter": "executor.*",
+          "reason": "conflict test"
+        }
+      },
+      "expected": {
+        "call_success": false,
+        "error_code": "MODULE_RELOAD_CONFLICT",
+        "error_message_contains": "mutually exclusive"
+      }
+    },
+    {
+      "id": "startup_fail_on_error_true_raises",
+      "description": "When fail_on_error=True and a system module registration fails, register_sys_modules raises SysModuleRegistrationError immediately",
+      "setup": {
+        "simulated_failure": {
+          "module_id": "system.health.summary",
+          "error": "schema validation error"
+        }
+      },
+      "action": {
+        "function": "register_sys_modules",
+        "params": {
+          "fail_on_error": true
+        }
+      },
+      "expected": {
+        "raises": true,
+        "error_code": "SYS_MODULE_REGISTRATION_FAILED",
+        "error_includes_module_id": "system.health.summary"
+      }
+    },
+    {
+      "id": "startup_fail_on_error_false_continues",
+      "description": "When fail_on_error=False (default) and a system module registration fails, register_sys_modules logs at ERROR level and continues",
+      "setup": {
+        "simulated_failure": {
+          "module_id": "system.health.summary",
+          "error": "schema validation error"
+        }
+      },
+      "action": {
+        "function": "register_sys_modules",
+        "params": {
+          "fail_on_error": false
+        }
+      },
+      "expected": {
+        "raises": false,
+        "log_level_on_failure": "ERROR",
+        "remaining_modules_registered": true
+      }
+    },
+    {
+      "id": "rust_register_returns_result",
+      "description": "Rust register_sys_modules returns Result<SysModulesContext, SysModuleError> — Ok(SysModulesContext) on success, Err(SysModuleError) on failure. The Ok arm carries the registered-module map and the shared EventEmitter/ToggleState/ErrorHistory/UsageCollector handles, matching apcore-python's returned context dict; it is NOT unit.",
+      "language": "rust",
+      "setup": {
+        "simulated_failure": null
+      },
+      "action": {
+        "function": "register_sys_modules",
+        "params": {}
+      },
+      "expected": {
+        "return_type": "Result",
+        "ok_variant": "SysModulesContext",
+        "err_variant": "SysModuleError",
+        "panics": false,
+        "returns_option": false
+      }
+    },
+    {
+      "id": "reload_order_is_topological_not_alphabetical",
+      "description": "Bulk reload MUST order by the declared dependency graph, and the only way to observe that is a graph whose topological order DISAGREES with the alphabet. `executor.alpha` depends on `executor.zulu`, so the dependency order is zulu-then-alpha while a plain sort yields alpha-then-zulu. `reload_with_path_filter` cannot discriminate — its three modules declare no dependencies on each other, so every permutation is a valid topological order and an assertion there passes whatever the SDK does. Both apcore-python and apcore-typescript degenerated to alphabetical for the same underlying reason (the metadata merge dropped `dependencies` before the post-registration accessor could see it) and each fixed it with a repo-local test; nothing proved the three agree. See apcore-typescript#35.",
+      "setup": {
+        "registered_modules": [
+          "executor.alpha",
+          "executor.zulu"
+        ],
+        "declared_dependencies": {
+          "executor.alpha": [
+            "executor.zulu"
+          ]
+        }
+      },
+      "action": {
+        "module_id": "system.control.reload_module",
+        "input": {
+          "path_filter": "executor.*",
+          "reload_dependents": false,
+          "reason": "topological ordering check"
+        }
+      },
+      "expected": {
+        "call_success": true,
+        "reload_order_observed": [
+          "executor.zulu",
+          "executor.alpha"
+        ],
+        "alphabetical_order_would_be": [
+          "executor.alpha",
+          "executor.zulu"
+        ],
+        "orders_differ": true
+      }
+    },
+    {
+      "id": "manifest_full_project_name_defaults_to_apcore",
+      "description": "D-110: with no `project.name` configured, `system.manifest.full` reports project_name `\"apcore\"`. Two SDKs reported `\"\"` while their own `system.health.summary` already reported `\"apcore\"` — the decision was taken on internal consistency rather than an SDK majority, so the paired case below is part of it, not a nicety.",
+      "action": {
+        "module": "system.manifest.full",
+        "input": {},
+        "config": {}
+      },
+      "expected": {
+        "project_name": "apcore"
+      }
+    },
+    {
+      "id": "health_summary_project_name_agrees_with_manifest_full",
+      "description": "D-110, the other half. In the SAME configuration `system.health.summary` reports the same project_name. A case pinning only `manifest.full` would leave the contradiction the decision removed unpinned — an SDK could satisfy it and still have its two system modules disagree.",
+      "action": {
+        "module": "system.health.summary",
+        "input": {},
+        "config": {}
+      },
+      "expected": {
+        "project_name": "apcore"
+      }
+    },
+    {
+      "id": "system_modules_declare_open_world_false",
+      "description": "D-119: every registered `system.*` module DECLARES `open_world: false` — no system module reaches an external system. The second half of the decision is that it is written out rather than inherited: the language default is `true`, which means the opposite of the intended value, and that is how the divergence arose. So the assertion reads the module's DECLARED annotations rather than an effective value computed with defaults applied. The read is get_definition().annotations rather than any per-language class attribute: that is the surface system.manifest.* publishes, so it is what a consumer actually sees, and it is the one shape all three SDKs share.",
+      "action": {
+        "enumerate": "system.*",
+        "read": "get_definition(module_id).annotations.open_world"
+      },
+      "expected": {
+        "every_value": false,
+        "at_least": 1
+      }
+    },
+    {
+      "id": "error_rate_threshold_moves_only_the_healthy_boundary",
+      "description": "D-109: `error_rate_threshold` moves the HEALTHY/DEGRADED boundary only. The degraded/error boundary is the classification table's fixed 0.10.\n\nThe discriminating input is a threshold of 0.001 with an observed error rate of 0.05. An SDK computing the second boundary as `threshold * 10` puts it at 0.01 and answers `error`; the table answers `degraded`. apcore-python and apcore-typescript both scaled it, so a module erroring 5% of the time was `error` there and `degraded` on apcore-rust — for the same module, the same metrics and the same configuration.\n\nThe consequence is recorded because it surprises: at 0.001, `degraded` spans 0.1%-10%. A caller wanting a stricter ERROR boundary is asking for a second knob that deliberately does not exist.",
+      "action": {
+        "module": "system.health.summary",
+        "input": {
+          "error_rate_threshold": 0.001
+        },
+        "config": {},
+        "observed": {
+          "module_id": "executor.probe",
+          "total_calls": 100,
+          "error_calls": 5
+        }
+      },
+      "expected": {
+        "module_status": "degraded"
+      }
+    },
+    {
+      "id": "the_error_boundary_stays_at_the_table_value",
+      "description": "D-109 control. The SAME threshold of 0.001 with an error rate of 0.5 MUST be `error`.\n\nWithout it, 'not scaled' is also satisfied by an implementation that removed the error boundary altogether and classified everything above the healthy threshold as `degraded`. This pins the boundary AT the table's 0.10 rather than merely establishing that it does not move with the input.",
+      "action": {
+        "module": "system.health.summary",
+        "input": {
+          "error_rate_threshold": 0.001
+        },
+        "config": {},
+        "observed": {
+          "module_id": "executor.probe",
+          "total_calls": 100,
+          "error_calls": 50
+        }
+      },
+      "expected": {
+        "module_status": "error"
+      }
+    }
+  ],
+  "driver_contract": {
+    "ordering_needs_a_disagreeing_graph": "Assert `reload_order_observed` as an ORDERED list against the sequence the SDK actually reloaded in — the unregister/register calls, not a field in the response. A driver that reads back a report is asserting a relabelling, not the order work happened in. `alphabetical_order_would_be` is stated so a driver can show the two differ; a case where they coincide proves nothing, which is exactly the state `reload_with_path_filter` is in.",
+    "dependencies_must_survive_registration": "The dependency must be declared through the SAME path an application uses, and read back through the post-registration accessor. Both SDKs that had this bug lost `dependencies` in the metadata merge while discovery-time sorting kept working — so a driver that supplies the graph directly to the sort would pass against an implementation whose accessor returns nothing."
+  }
+}

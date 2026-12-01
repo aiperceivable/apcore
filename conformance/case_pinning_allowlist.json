@@ -1,0 +1,87 @@
+{
+  "description": "Cases an SDK is REQUIRED to skip, so `check_case_pinning.py --sdk <name>` does not report them as gaps. A deliberate per-SDK skip and a forgotten case look identical from outside; only the fixture knows which it is, so the reason is recorded here alongside the fixture text that states it. This list does NOT affect the default question — whether ANY driver runs the case — which a genuinely dead case still fails.",
+  "allow": [
+    {
+      "fixture": "redaction_config.json",
+      "case": "legacy_config_key_is_honoured_with_a_deprecation_warning",
+      "sdks": [
+        "python"
+      ],
+      "why": "The case's own `legacy_key_by_sdk.python` is null and its `skip_when_legacy_key_is_null` note states that apcore-python MUST NOT gain the fallback: no Python deployment ever had `observability.redaction.*` honoured, so adding it would create a deprecated surface for zero users, and a stale `observability.redaction.sensitive_keys: []` would flip from 'ignored, defaults apply' to 'key-based redaction disabled'. apcore-rust and apcore-typescript both pin it."
+    },
+    {
+      "fixture": "binding_errors.json",
+      "case": "pipeline_handler_not_supported_rust",
+      "sdks": [
+        "python",
+        "typescript"
+      ],
+      "why": "PIPELINE_HANDLER_NOT_SUPPORTED is raised only by apcore-rust, which cannot dynamically load a `handler:` target (protocol-spec §5.16.1 records the per-SDK split). apcore-python supports `handler:` and therefore has no such error to raise, so its driver is REQUIRED to skip. apcore-typescript likewise supports it. The case's old apcore-python handling was `else: pytest.skip(\"Unknown error_code\")`, which read as deliberate while checking nothing — that fallback is now pytest.fail, and this entry records the one skip that is genuinely correct. apcore-typescript resolves `handler:` through `await import()` (protocol-spec §5.16.1) and likewise has no such error to raise, so it is required to skip for the same reason."
+    },
+    {
+      "fixture": "binding_errors.json",
+      "case": "binding_schema_inference_failed_python",
+      "sdks": [
+        "rust"
+      ],
+      "why": "BINDING_SCHEMA_INFERENCE_FAILED is raised when a binding target's schema cannot be inferred from the function signature. apcore-python (type hints) and apcore-typescript (the typia/decorator adapters) both infer at runtime and can fail doing it. apcore-rust resolves a binding through an opaque handler-map keyed by the target string with no compile-time linking (protocol-spec §5.12.3), so it performs no inference and has no such failure to produce. Required to skip, not failing to run."
+    },
+    {
+      "fixture": "system_modules_hardening.json",
+      "case": "rust_register_returns_result",
+      "sdks": [
+        "python",
+        "typescript"
+      ],
+      "why": "The case's own description pins an apcore-rust signature: `register_sys_modules` returns `Result<SysModulesContext, SysModuleError>` rather than unit, with the Ok arm carrying the module map and the shared handles. apcore-python returns a context dict and apcore-typescript an object — there is no Result to assert. Required to skip."
+    },
+    {
+      "fixture": "acl_handler_error.json",
+      "case": "string_callers_on_allow_rule_must_not_grant",
+      "sdks": [
+        "rust"
+      ],
+      "why": "§6.1.4.1: the case carries `callers_raw` as a bare string with `skip_if_unrepresentable`, exercising the typo that grants access — a `callers` written as a string is iterable in several host languages, so `\"admin.*\"` iterates character by character and its `*` matches everything. Measured in apcore-python, that typo granted an unrelated caller under `default_effect: deny`. apcore-rust cannot represent the value at all: `ACLRule::callers` is `Vec<String>`, so serde rejects a bare string at deserialization and the compiler rejects one in a struct literal. §6.1.4.1 says such an implementation “satisfies this clause by construction and needs no runtime check”, and the driver records the same reasoning in `SKIPPED_UNREPRESENTABLE`. Required to skip, not failing to run. Recorded 2026-09-11, after check_case_pinning.py stopped under-measuring and surfaced these four as gaps for the first time."
+    },
+    {
+      "fixture": "acl_handler_error.json",
+      "case": "scalar_callers_on_deny_rule_denies_without_raising",
+      "sdks": [
+        "rust"
+      ],
+      "why": "§6.1.4.1: the case carries `callers_raw` as a bare string with `skip_if_unrepresentable`, exercising the typo that grants access — a `callers` written as a string is iterable in several host languages, so `\"admin.*\"` iterates character by character and its `*` matches everything. Measured in apcore-python, that typo granted an unrelated caller under `default_effect: deny`. apcore-rust cannot represent the value at all: `ACLRule::callers` is `Vec<String>`, so serde rejects a bare string at deserialization and the compiler rejects one in a struct literal. §6.1.4.1 says such an implementation “satisfies this clause by construction and needs no runtime check”, and the driver records the same reasoning in `SKIPPED_UNREPRESENTABLE`. Required to skip, not failing to run. Recorded 2026-09-11, after check_case_pinning.py stopped under-measuring and surfaced these four as gaps for the first time."
+    },
+    {
+      "fixture": "acl_argument_scoped_approval.json",
+      "case": "malformed_pattern_field_raises_the_pending_requirement",
+      "sdks": [
+        "rust"
+      ],
+      "why": "§6.1.4.1: the case carries `callers_raw` as a bare string with `skip_if_unrepresentable`, exercising the typo that grants access — a `callers` written as a string is iterable in several host languages, so `\"admin.*\"` iterates character by character and its `*` matches everything. Measured in apcore-python, that typo granted an unrelated caller under `default_effect: deny`. apcore-rust cannot represent the value at all: `ACLRule::callers` is `Vec<String>`, so serde rejects a bare string at deserialization and the compiler rejects one in a struct literal. §6.1.4.1 says such an implementation “satisfies this clause by construction and needs no runtime check”, and the driver records the same reasoning in `SKIPPED_UNREPRESENTABLE`. Required to skip, not failing to run. Recorded 2026-09-11, after check_case_pinning.py stopped under-measuring and surfaced these four as gaps for the first time."
+    },
+    {
+      "fixture": "acl_argument_scoped_approval.json",
+      "case": "malformed_targets_field_raises_the_pending_requirement",
+      "sdks": [
+        "rust"
+      ],
+      "why": "§6.1.4.1: the case carries `targets_raw` as a bare string with `skip_if_unrepresentable`, exercising the typo that grants access — a `callers` written as a string is iterable in several host languages, so `\"admin.*\"` iterates character by character and its `*` matches everything. Measured in apcore-python, that typo granted an unrelated caller under `default_effect: deny`. apcore-rust cannot represent the value at all: `ACLRule::targets` is `Vec<String>`, so serde rejects a bare string at deserialization and the compiler rejects one in a struct literal. §6.1.4.1 says such an implementation “satisfies this clause by construction and needs no runtime check”, and the driver records the same reasoning in `SKIPPED_UNREPRESENTABLE`. Required to skip, not failing to run. Recorded 2026-09-11, after check_case_pinning.py stopped under-measuring and surfaced these four as gaps for the first time."
+    },
+    {
+      "fixture": "gate_provider_binding.json",
+      "case": "executor_acl_overrides_instance_acl",
+      "sdks": [
+        "rust"
+      ],
+      "why": "`strategy_form: instance:own_acl` builds a strategy whose gate step holds its own provider. apcore-rust's built-in gate steps are zero-size and read the ACL / handler / policy from the executor through the PipelineContext on every call, so a gate cannot hold a provider and the form is not constructible; the driver's INEXPRESSIBLE_FORMS list names both cases and `gate_steps_cannot_hold_a_provider` fails the moment a gate gains a provider field. Python and TypeScript pin both."
+    },
+    {
+      "fixture": "gate_provider_binding.json",
+      "case": "instance_own_acl_is_reported",
+      "sdks": [
+        "rust"
+      ],
+      "why": "`strategy_form: instance:own_acl` builds a strategy whose gate step holds its own provider. apcore-rust's built-in gate steps are zero-size and read the ACL / handler / policy from the executor through the PipelineContext on every call, so a gate cannot hold a provider and the form is not constructible; the driver's INEXPRESSIBLE_FORMS list names both cases and `gate_steps_cannot_hold_a_provider` fails the moment a gate gains a provider field. Python and TypeScript pin both."
+    }
+  ]
+}

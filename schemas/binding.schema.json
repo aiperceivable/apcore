@@ -1,0 +1,341 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://apcore.dev/schemas/binding.schema.json",
+  "title": "apcore Binding File Schema",
+  "description": "JSON Schema for apcore external binding files (.binding.yaml)",
+  "type": "object",
+  "required": ["bindings"],
+  "properties": {
+    "spec_version": {
+      "type": "string",
+      "description": "Binding file format version (protocol-spec §5.12.2). '1.0' is the only supported version. Optional: when absent it defaults to '1.0' and a warning is emitted.",
+      "default": "1.0",
+      "examples": ["1.0"]
+    },
+    "bindings": {
+      "type": "array",
+      "description": "List of module bindings",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/BindingEntry"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "ResourceLimits": {
+      "type": "object",
+      "description": "Resource limits for module execution (used for sandboxing and isolation).",
+      "additionalProperties": false,
+      "properties": {
+        "timeout": {
+          "type": "integer",
+          "description": "Execution timeout in milliseconds.",
+          "minimum": 1,
+          "maximum": 3600000,
+          "default": 30000,
+          "examples": [30000, 60000]
+        },
+        "memory_limit": {
+          "type": ["integer", "null"],
+          "description": "Memory limit in bytes. null means no limit.",
+          "minimum": 1,
+          "default": null
+        }
+      }
+    },
+    "BindingEntry": {
+      "type": "object",
+      "description": "A single module binding entry",
+      "required": ["module_id", "target"],
+      "properties": {
+        "module_id": {
+          "type": "string",
+          "description": "Module Canonical ID (dot-separated snake_case)",
+          "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$",
+          "maxLength": 192
+        },
+        "target": {
+          "type": "string",
+          "description": "Target callable path in format 'module.path:callable_name' or 'module.path:ClassName.method_name'. Pattern relaxed in 1.0 to admit TypeScript ESM specifiers (./relative, @scope/pkg) and Rust handler-map keys. SDKs MUST add language-specific security validation (e.g., reject '..' segments). See protocol-spec §5.12.3.",
+          "pattern": "^[@./a-zA-Z_][-@./a-zA-Z0-9_]*:[a-zA-Z_][a-zA-Z0-9_.]*$"
+        },
+        "description": {
+          "type": "string",
+          "description": "Module description for AI/LLM understanding"
+        },
+        "input_schema": {
+          "type": "object",
+          "description": "Input JSON Schema definition. Required if auto_schema is not true."
+        },
+        "output_schema": {
+          "type": "object",
+          "description": "Output JSON Schema definition. Required if auto_schema is not true."
+        },
+        "auto_schema": {
+          "description": "Auto-derive schema from target's type declarations. Accepts: true (alias for 'permissive'), 'permissive' (native types as-is), 'strict' (OpenAI/Anthropic strict-schema-compatible: additionalProperties=false, all required, restricted type set). When omitted entirely AND no input_schema/output_schema/schema_ref present, behavior is implicit auto_schema:true (protocol-spec §5.12.2).",
+          "oneOf": [
+            { "type": "boolean" },
+            { "type": "string", "enum": ["true", "permissive", "strict"] }
+          ]
+        },
+        "schema_ref": {
+          "type": "string",
+          "description": "Reference to an external Schema file path"
+        },
+        "annotations": {
+          "$ref": "#/$defs/Annotations"
+        },
+        "resources": {
+          "$ref": "#/$defs/ResourceLimits"
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Tags for classification and search"
+        },
+        "version": {
+          "type": "string",
+          "description": "Module version. SemVer format enforced by default policy (apcore.validation.binding.version_require_semver: true) — set to false in apcore.yaml to allow alternative versioning (calver, internal schemes). See protocol-spec §9.1.2.",
+          "default": "1.0.0",
+          "examples": ["1.0.0", "2.1.0-beta.1"]
+        },
+        "metadata": {
+          "type": "object",
+          "description": "Free-form extension metadata",
+          "additionalProperties": true
+        },
+        "documentation": {
+          "type": "string",
+          "description": "Extended documentation (long-form). Used as fallback when display.documentation is not set."
+        },
+        "display": {
+          "$ref": "#/$defs/DisplayOverlay"
+        }
+      },
+      "allOf": [
+        {
+          "comment": "Mode mutex: schema_ref excludes everything else.",
+          "if": { "required": ["schema_ref"] },
+          "then": {
+            "not": {
+              "anyOf": [
+                { "required": ["input_schema"] },
+                { "required": ["output_schema"] },
+                { "required": ["auto_schema"] }
+              ]
+            }
+          }
+        },
+        {
+          "comment": "Mode mutex: auto_schema excludes input/output_schema and schema_ref.",
+          "if": { "required": ["auto_schema"] },
+          "then": {
+            "not": {
+              "anyOf": [
+                { "required": ["input_schema"] },
+                { "required": ["output_schema"] },
+                { "required": ["schema_ref"] }
+              ]
+            }
+          }
+        },
+        {
+          "comment": "Mode mutex: explicit input_schema requires output_schema and excludes auto_schema and schema_ref.",
+          "if": {
+            "anyOf": [
+              { "required": ["input_schema"] },
+              { "required": ["output_schema"] }
+            ]
+          },
+          "then": {
+            "required": ["input_schema", "output_schema"],
+            "not": {
+              "anyOf": [
+                { "required": ["auto_schema"] },
+                { "required": ["schema_ref"] }
+              ]
+            }
+          }
+        }
+      ],
+      "additionalProperties": false
+    },
+    "SurfaceOverride": {
+      "type": "object",
+      "description": "Surface-specific display overrides",
+      "properties": {
+        "alias": {
+          "type": "string",
+          "description": "Surface-specific display name"
+        },
+        "description": {
+          "type": "string",
+          "description": "Surface-specific description"
+        },
+        "guidance": {
+          "type": "string",
+          "description": "Surface-specific usage guidance. Overrides display.guidance for this surface only."
+        }
+      },
+      "additionalProperties": false
+    },
+    "DisplayOverlay": {
+      "type": "object",
+      "description": "Display overlay for surface-facing presentation. Sparse: only specified fields override scanner-provided values.",
+      "properties": {
+        "alias": {
+          "type": "string",
+          "description": "Default display name for all surfaces (overrides module_id in presentation). Must be compatible with CLI and MCP constraints when used as cross-surface default.",
+          "maxLength": 64,
+          "pattern": "^[a-z][a-z0-9_-]*$"
+        },
+        "description": {
+          "type": "string",
+          "description": "Override description for all surfaces. Shown in tool listings and help text. Should be concise but accurate."
+        },
+        "documentation": {
+          "type": "string",
+          "description": "Override extended documentation. Full long-form reference docs for this module."
+        },
+        "guidance": {
+          "type": "string",
+          "description": "Usage guidance for both humans and AI: when to use, when NOT to use, common mistakes, parameter tips. Shown in describe output and injected into AI tool context. No length limit — be as detailed as needed for accuracy."
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Override tags"
+        },
+        "cli": {
+          "description": "CLI surface override. Customizes module exposure for command-line invocation.",
+          "allOf": [
+            { "$ref": "#/$defs/SurfaceOverride" },
+            {
+              "properties": {
+                "alias": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_-]*$",
+                  "description": "CLI command name (shell-safe, no dots, no spaces). Recommended ≤40 chars for readability but not enforced."
+                }
+              }
+            }
+          ]
+        },
+        "mcp": {
+          "description": "MCP surface override. Customizes module exposure as an MCP tool.",
+          "allOf": [
+            { "$ref": "#/$defs/SurfaceOverride" },
+            {
+              "properties": {
+                "alias": {
+                  "type": "string",
+                  "maxLength": 64,
+                  "pattern": "^[a-zA-Z_][a-zA-Z0-9_-]*$",
+                  "description": "MCP tool name. Hard limit: 64 chars (OpenAI function name spec constraint)."
+                }
+              }
+            }
+          ]
+        },
+        "a2a": {
+          "description": "A2A surface override. Customizes module exposure as an A2A skill.",
+          "allOf": [
+            { "$ref": "#/$defs/SurfaceOverride" },
+            {
+              "properties": {
+                "alias": {
+                  "type": "string",
+                  "description": "A2A skill name. Natural language allowed, no hard length limit."
+                }
+              }
+            }
+          ]
+        }
+      },
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9_]*$",
+        "description": "All keys MUST be lowercase snake_case identifiers. Catches typos like 'MCP' or 'CLI'."
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/SurfaceOverride",
+        "description": "Future surfaces (e.g., display.graphql, display.http) validate against the SurfaceOverride contract. See protocol-spec §5.13."
+      }
+    },
+    "Annotations": {
+      "type": "object",
+      "description": "Module behavior annotations. Hints (not enforced constraints) to help AI/LLM make invocation decisions. MUST be kept structurally identical to module-meta.schema.json's Annotations definition — both describe the same module's annotation contract. Aligned with MCP ToolAnnotations.",
+      "additionalProperties": false,
+      "properties": {
+        "readonly": {
+          "type": "boolean",
+          "description": "Whether the module is read-only (no side effects). true = AI can safely invoke without confirmation.",
+          "default": false
+        },
+        "destructive": {
+          "type": "boolean",
+          "description": "Whether the module performs destructive operations (e.g., delete/overwrite data). true = AI should warn the user before invoking.",
+          "default": false
+        },
+        "idempotent": {
+          "type": "boolean",
+          "description": "Whether the module is idempotent. true = repeated calls with same inputs produce no additional side effects. AI can safely retry.",
+          "default": false
+        },
+        "requires_approval": {
+          "type": "boolean",
+          "description": "Whether THIS MODULE requires human approval before invocation. A module-level declaration, not the governance-effective value: true = always ask; false = this module does not itself require approval, which does NOT mean none will be required, since an ACL rule, an ExecutionPolicy override or gate_destructive may require one for a particular call (spec §6.9 rows 3-5). The effective value is call-site dependent — obtain it from Executor.validate() (§7.9.5).",
+          "default": false
+        },
+        "open_world": {
+          "type": "boolean",
+          "description": "Whether the module interacts with external systems (APIs, networks, services). true = calls may be slow and depend on external availability.",
+          "default": true
+        },
+        "streaming": {
+          "type": "boolean",
+          "description": "Whether the module supports streaming output. true = module can emit partial results progressively.",
+          "default": false
+        },
+        "cacheable": {
+          "type": "boolean",
+          "description": "Whether the module output can be cached. true = identical inputs produce identical outputs within cache_ttl.",
+          "default": false
+        },
+        "cache_ttl": {
+          "type": "integer",
+          "description": "Suggested cache duration in seconds. 0 = no caching. Only meaningful when cacheable=true.",
+          "minimum": 0,
+          "default": 0
+        },
+        "cache_key_fields": {
+          "type": ["array", "null"],
+          "description": "Input fields that determine cache key. null = all input fields are used. Only meaningful when cacheable=true.",
+          "items": { "type": "string" },
+          "default": null
+        },
+        "paginated": {
+          "type": "boolean",
+          "description": "Whether the module returns paginated results. true = accepts pagination parameters and returns partial result sets.",
+          "default": false
+        },
+        "pagination_style": {
+          "type": "string",
+          "description": "Pagination strategy. Well-known values: 'cursor', 'offset', 'page'. Custom strategies allowed. Only meaningful when paginated=true.",
+          "examples": ["cursor", "offset", "page"],
+          "default": "cursor"
+        },
+        "extra": {
+          "type": "object",
+          "description": "Open extension map for ecosystem-specific or vendor annotation metadata. Keys SHOULD use a <namespace>.<name> form (e.g. 'mcp.category', 'cli.approval_message'). The 'core.*' namespace is reserved. Wire format MUST be a nested object — see PROTOCOL_SPEC §4.4.1.",
+          "additionalProperties": true,
+          "default": {}
+        }
+      }
+    }
+  }
+}

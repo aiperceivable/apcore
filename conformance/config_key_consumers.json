@@ -1,0 +1,545 @@
+{
+  "_comment": "What reads each declared configuration key. Enforced by conformance/check_config_key_consumers.py.\n\nconfig_key_governance.json pins that every declared key is ACCEPTED — the three SDKs agree on the key set and the default table. Nothing pinned that any key is READ, and 29 of 61 were not (apcore#118). This file is the missing half: every key states what consumes it, or states that nothing does and why.\n\nSTATUSES\n  live      — a probe in the checker SETS THE KEY through Config.set (enforced: the checker records what each probe writes and rejects one that never writes its own key) and observes an effect OUTSIDE Config, on a path the LIBRARY ITSELF drives — APCore(config=...), BindingLoader.load_bindings(..., cfg), the executor's stream merge. Three things have each produced a false `live` and each is excluded by one clause above: reading the value back from Config proves plumbing, not consumption (four observability.* keys round-trip perfectly and are consumed by nothing); reaching the behaviour by another door proves the behaviour, not the key (acl.default_effect's probe built ACL(default_effect=...) directly); and driving a helper nothing else calls proves the helper, not the library (obs.redaction.* is read only by RedactionConfig.from_config, which no SDK's src/ invokes).\n  partial   — something reads it, but not on the path an operator would expect. The reason must say what the gap is.\n  inert     — nothing reads it. A written decision, not an accident; the reason must say what was measured.\n  unaudited — not yet examined. NOT a claim that the key works.\n\nThe `ratchet` counts may fall and may not rise. Lower a ceiling in the same change that fixes or audits a key; that is what turns apcore#118 from a report into a number that has to go down.\n\nTHE RATCHET IS A LEDGER, NOT A NUMBER. Each `ratchet` ceiling MUST equal the `to` of the last `ratchet_history` entry for that status, and the entries MUST chain (`from` == the previous `to`). Editing a ceiling on its own therefore fails the checker: the number and the ledger stop agreeing. A RISE additionally requires a `reason` and a `keys` list naming the keys that moved, and each named key must actually hold that status. Falls need an entry too, so the chain stays continuous, but no `keys`.\n\nThis exists because the previous rule — \"may fall, may not rise\" — was enforced by a code comment, and the first raise under it (inert 18 -> 19 on 2026-09-10) was made in the same commit that changed the number. A ceiling guarded only by review is guarded only when someone looks.",
+  "ratchet": {
+    "inert": 16,
+    "unaudited": 0
+  },
+  "keys": {
+    "$schema": {
+      "status": "inert",
+      "reason": "Inert BY DESIGN, and recorded rather than fixed. A top-level `$schema` in a YAML or JSON document is a convention for EDITORS and external validators — it tells them which schema to check the file against — so no SDK should read it at runtime and none does. Measured: a document with `$schema`, without it, and with a nonsense value (`12345`) all load identically. The three `$schema` hits inside the SDKs belong to schema DEFINITION files, a different document kind. Listed here so a future audit does not re-open it as a defect. Audited 2026-09-10."
+    },
+    "_config.allow_unknown": {
+      "status": "live",
+      "probe": "_config.allow_unknown",
+      "reason": "Wired by D-69 (spec v1.46.0). BOTH halves of §9.6.3's `strict: false` row were inert: `allow_unknown: false` is documented as 'silently ignored (not stored)' and the namespace was stored anyway, so `get()` answered for it; `allow_unknown: true` is documented as 'stored, accessible, WARN logged' and no implementation logged anything. Namespace mode only, by construction — §9.6.3 is about namespaces and a legacy document has none, its root being the `apcore` namespace itself. This is the one key in the audit whose fix makes a `get()` that returned a value return null, so only a deployment that explicitly writes `allow_unknown: false` changes behaviour. Fixed 2026-09-11.",
+      "tracking": "https://github.com/aiperceivable/apcore/issues/118"
+    },
+    "_config.strict": {
+      "status": "live",
+      "probe": "_config.strict"
+    },
+    "acl.audit.enabled": {
+      "status": "inert",
+      "reason": "No SDK reads it, and it stays that way deliberately. ACL auditing was declared in TWO places — this key and the ACL file's `audit:` block — and read in neither. Spec v1.45.0 (§6.3.2, decision D-66) gives the ACL FILE's block a delivery contract and wires it; this key is the home that loses. **Migrate to the ACL file's `audit.enabled`.** Removed at v2.0 per the window §9.2.4 opened in v1.39.0. Why that home and not this one: wiring this key means the `apcore.yaml` loader reaching into ACL construction, while the block is read by the ACL loader that already parses the document it lives in.",
+      "tracking": "https://github.com/aiperceivable/apcore/issues/118",
+      "deprecation": {
+        "since": "1.39.0",
+        "removed_no_earlier_than": "2.0",
+        "spec": "PROTOCOL_SPEC 9.2.4",
+        "probe": "deprecated_inert_keys",
+        "tracking": "https://github.com/aiperceivable/apcore/issues/118",
+        "migrate_to": "the ACL file's audit.enabled (PROTOCOL_SPEC 6.3.2)"
+      }
+    },
+    "acl.audit.include_denied": {
+      "status": "inert",
+      "reason": "No SDK reads it, and it stays that way deliberately. ACL auditing was declared in TWO places — this key and the ACL file's `audit:` block — and read in neither. Spec v1.45.0 (§6.3.2, decision D-66) gives the ACL FILE's block a delivery contract and wires it; this key is the home that loses. **Migrate to the ACL file's `audit.include_denied`.** Removed at v2.0 per the window §9.2.4 opened in v1.39.0. Why that home and not this one: wiring this key means the `apcore.yaml` loader reaching into ACL construction, while the block is read by the ACL loader that already parses the document it lives in.",
+      "tracking": "https://github.com/aiperceivable/apcore/issues/118",
+      "deprecation": {
+        "since": "1.39.0",
+        "removed_no_earlier_than": "2.0",
+        "spec": "PROTOCOL_SPEC 9.2.4",
+        "probe": "deprecated_inert_keys",
+        "tracking": "https://github.com/aiperceivable/apcore/issues/118",
+        "migrate_to": "the ACL file's audit.include_denied (PROTOCOL_SPEC 6.3.2)"
+      }
+    },
+    "acl.audit.log_level": {
+      "status": "inert",
+      "reason": "No SDK reads it, and it stays that way deliberately. ACL auditing was declared in TWO places — this key and the ACL file's `audit:` block — and read in neither. Spec v1.45.0 (§6.3.2, decision D-66) gives the ACL FILE's block a delivery contract and wires it; this key is the home that loses. **Migrate to the ACL file's `audit.log_level`.** Removed at v2.0 per the window §9.2.4 opened in v1.39.0. Why that home and not this one: wiring this key means the `apcore.yaml` loader reaching into ACL construction, while the block is read by the ACL loader that already parses the document it lives in.",
+      "tracking": "https://github.com/aiperceivable/apcore/issues/118",
+      "deprecation": {
+        "since": "1.39.0",
+        "removed_no_earlier_than": "2.0",
+        "spec": "PROTOCOL_SPEC 9.2.4",
+        "probe": "deprecated_inert_keys",
+        "tracking": "https://github.com/aiperceivable/apcore/issues/118",
+        "migrate_to": "the ACL file's audit.log_level (PROTOCOL_SPEC 6.3.2)"
+      }
+    },
+    "acl.default_effect": {
+      "status": "inert",
+      "reason": "No SDK contains a reader, and §9.1.3's first application settles what to do about it (spec v1.47.0, decision D-73). An ACL's default effect comes from the ACL FILE's own `default_effect`; the `apcore.yaml` twin is declared and value-validated and reaches nothing. Measured: `acl.default_effect: allow` in apcore.yaml, with an ACL file that omits it, yields **deny** — the failure is fail-closed, which is why it went unremarked. Same shape as `acl.audit.*` and the same remedy: **migrate to the ACL file's `default_effect`**, this key removed at v2.0. It is also the key that taught this guard its own `live` criterion — it was recorded `live` here by a probe that built `ACL(default_effect=…)` directly, which is exactly what §9.1.3 requirement 1 now forbids as evidence.",
+      "deprecation": {
+        "since": "1.47.0",
+        "removed_no_earlier_than": "2.0",
+        "spec": "PROTOCOL_SPEC 9.1.3 requirement 3, 9.2.4",
+        "probe": "deprecated_inert_keys",
+        "migrate_to": "the ACL file's default_effect (PROTOCOL_SPEC 6.2.1)",
+        "tracking": "https://github.com/aiperceivable/apcore/issues/118"
+      }
+    },
+    "acl.root": {
+      "status": "live",
+      "probe": "acl.root"
+    },
+    "bindings.dir": {
+      "status": "live",
+      "probe": "bindings.dir"
+    },
+    "bindings.pattern": {
+      "status": "live",
+      "probe": "bindings.pattern"
+    },
+    "executor.default_timeout": {
+      "status": "live",
+      "probe": "executor.default_timeout"
+    },
+    "executor.global_timeout": {
+      "status": "live",
+      "probe": "executor.global_timeout"
+    },
+    "executor.max_call_depth": {
+      "status": "live",
+      "probe": "executor.max_call_depth"
+    },
+    "executor.max_module_repeat": {
+      "status": "live",
+      "probe": "executor.max_module_repeat"
+    },
+    "extensions.auto_discover": {
+      "status": "partial",
+      "reason": "Read ONLY by `Config.validate()`'s 9.3 semantic warning, never by the registry: discovery runs on an explicit `discover()` call. Setting it false does not prevent discovery, so the key does not mean what an operator reads it to mean.",
+      "tracking": "https://github.com/aiperceivable/apcore/issues/118"
+    },
+    "extensions.follow_symlinks": {
+      "status": "live",
+      "probe": "extensions.follow_symlinks"
+    },
+    "extensions.ignore_patterns": {
+      "status": "live",
+      "probe": "extensions.ignore_patterns",
+      "reason": "Wired by spec v1.42.0 (§3.5 / §3.6 A04 step 3a): the entry name is matched with A25 glob, one path segment, case-sensitive, as a union with the five built-in rows. Previously a MUST whose input nothing supplied — a skip rule that failed OPEN, loading code the operator asked not to load. Fixed 2026-09-11.",
+      "tracking": "https://github.com/aiperceivable/apcore/issues/118"
+    },
+    "extensions.lazy_load": {
+      "status": "inert",
+      "reason": "No code path reads it.",
+      "tracking": "https://github.com/aiperceivable/apcore/issues/118"
+    },
+    "extensions.max_depth": {
+      "status": "live",
+      "probe": "extensions.max_depth"
+    },
+    "extensions.namespace": {
+      "status": "inert",
+      "reason": "No code path reads it.",
+      "tracking": "https://github.com/aiperceivable/apcore/issues/118"
+    },
+    "extensions.root": {
+      "status": "live",
+      "probe": "extensions.root"
+    },
+    "extensions.roots": {
+      "status": "live",
+      "probe": "extensions.roots",
+      "reason": "Wired by D-70 (spec v1.46.0). Not the usual shape: this key was READ, by apcore-rust alone, so a multi-root project worked on one SDK of three silently. And what apcore-rust read was half of it — the paths reached the registry and the NAMESPACES were dropped, while `$defs/ExtensionsConfig`'s own description leads with \"multiple roots with namespace isolation\". Every SDK already had the scanner (`scan_multi_root` / `scanMultiRoot`) that applies the prefix. A one-element `roots` list is namespaced like an n-element one: the namespace is derived at the config door rather than left to the scanner's own dispatch, because nothing in the schema makes a one-element list special and `roots` versus `root` IS the namespaced/backward-compatible distinction. Fixed 2026-09-11.",
+      "tracking": "https://github.com/aiperceivable/apcore/issues/118"
+    },
+    "id_map.auto_detect": {
+      "status": "inert",
+      "reason": "No code path reads it; ID-map application is unconditional when an id_map file is present.",
+      "tracking": "https://github.com/aiperceivable/apcore/issues/118"
+    },
+    "id_map.overrides": {
+      "status": "live",
+      "probe": "id_map.overrides",
+      "reason": "Wired by D-71 (spec v1.46.0). The fourth instance of the `acl.default_effect` shape in this audit: the ID-map MECHANISM was implemented in all three SDKs and the three agreed closely — stage 2 of discovery rewrites a discovered `canonical_id` — while the map arrived only through a constructor argument. Measured before the fix: with the key pointing at a valid map that renames `executor/orig/mod.py`, discovery still registered `executor.orig.mod`. A relative value follows `extensions.root`'s resolution base, not `acl.root`'s: §9.2.1 leaves that base deliberately unspecified (#113) and these two keys are halves of one discovery configuration, so a split base between them would be worse than either. Fixed 2026-09-11.",
+      "tracking": "https://github.com/aiperceivable/apcore/issues/118"
+    },
+    "logging.format": {
+      "status": "inert",
+      "reason": "No code path reads it. `ContextLogger` takes `output_format` as a constructor parameter.",
+      "tracking": "https://github.com/aiperceivable/apcore/issues/118",
+      "deprecation": {
+        "since": "1.39.0",
+        "removed_no_earlier_than": "2.0",
+        "spec": "PROTOCOL_SPEC 9.2.4",
+        "probe": "deprecated_inert_keys",
+        "tracking": "https://github.com/aiperceivable/apcore/issues/118"
+      }
+    },
+    "logging.level": {
+      "status": "inert",
+      "reason": "No code path reads it. `ContextLogger.__init__` has no `config` parameter at all — the two objects have never been connected. VERIFIED BY EXECUTION: an INFO record is emitted with `logging.level: error`.",
+      "tracking": "https://github.com/aiperceivable/apcore/issues/118",
+      "deprecation": {
+        "since": "1.39.0",
+        "removed_no_earlier_than": "2.0",
+        "spec": "PROTOCOL_SPEC 9.2.4",
+        "probe": "deprecated_inert_keys",
+        "tracking": "https://github.com/aiperceivable/apcore/issues/118"
+      }
+    },
+    "middleware.disabled": {
+      "status": "inert",
+      "reason": "No code path reads it.",
+      "tracking": "https://github.com/aiperceivable/apcore/issues/118"
+    },
+    "obs.redaction.regex_patterns": {
+      "status": "live",
+      "probe": "obs.redaction.regex_patterns"
+    },
+    "obs.redaction.replacement": {
+      "status": "live",
+      "probe": "obs.redaction.replacement"
+    },
+    "obs.redaction.sensitive_keys": {
+      "status": "live",
+      "probe": "obs.redaction.sensitive_keys"
+    },
+    "observability.metrics.enabled": {
+      "status": "inert",
+      "reason": "Plumbed through `Config` in apcore-rust (typed struct field; `set`/`get` round-trip) and consumed by no metrics subsystem.",
+      "tracking": "https://github.com/aiperceivable/apcore/issues/118",
+      "deprecation": {
+        "since": "1.39.0",
+        "removed_no_earlier_than": "2.0",
+        "spec": "PROTOCOL_SPEC 9.2.4",
+        "probe": "deprecated_inert_keys",
+        "tracking": "https://github.com/aiperceivable/apcore/issues/118"
+      }
+    },
+    "observability.metrics.exporter": {
+      "status": "inert",
+      "reason": "No code path reads it. The exporter is a constructor argument.",
+      "tracking": "https://github.com/aiperceivable/apcore/issues/118",
+      "deprecation": {
+        "since": "1.39.0",
+        "removed_no_earlier_than": "2.0",
+        "spec": "PROTOCOL_SPEC 9.2.4",
+        "probe": "deprecated_inert_keys",
+        "tracking": "https://github.com/aiperceivable/apcore/issues/118"
+      }
+    },
+    "observability.tracing.enabled": {
+      "status": "live",
+      "probe": "observability.tracing.enabled",
+      "reason": "Wired by D-68 C' (spec v1.44.0, §10.1.1 requirement 1): the client installs a TracingMiddleware built from `observability.tracing.*` when this is true, and installs nothing when it is absent or false. Deprecated in v1.39.0 on the finding that nothing read it; the withdrawal is cancelled, not forgotten — §9.2.4 records it. Fixed 2026-09-11.",
+      "tracking": "https://github.com/aiperceivable/apcore/issues/118"
+    },
+    "observability.tracing.exporter": {
+      "status": "live",
+      "probe": "observability.tracing.exporter",
+      "reason": "Wired by D-68 C' (spec v1.44.0, §10.1.1 requirement 2). The original #118 audit wrote the whole key off as unimplementable because `jaeger` names no implementation; it is two thirds implemented — all three SDKs ship a stdout and an OTLP exporter. `jaeger` now warns once per load, installs NOTHING and substitutes nothing, which is the pre-v1.44.0 observable behaviour plus a diagnostic; it is removed at v2.0. `in_memory` is deliberately not a configuration value: a caller selecting it by name has no standardised way to read the spans it holds. Fixed 2026-09-11.",
+      "tracking": "https://github.com/aiperceivable/apcore/issues/118"
+    },
+    "observability.tracing.sampling_rate": {
+      "status": "live",
+      "probe": "observability.tracing.sampling_rate",
+      "reason": "Wired by D-68 C' (spec v1.44.0). The probe MEASURES the sampled fraction over 2000 real calls rather than reading the field back: reading it back would also pass on the pre-v1.44.0 implementation, where `full` is the default strategy and short-circuits ahead of the rate, so an operator asking for 10% got 100%. Fixed 2026-09-11.",
+      "tracking": "https://github.com/aiperceivable/apcore/issues/118"
+    },
+    "pipeline.configure": {
+      "status": "live",
+      "probe": "pipeline.configure",
+      "reason": "Wired by D-72 (spec v1.43.0, §5.16 requirement 6) — see `pipeline.remove`. The probe also pins §5.16 requirement 3: `configure` replaces the step in place and MUST NOT reorder the pipeline. Fixed 2026-09-11.",
+      "tracking": "https://github.com/aiperceivable/apcore/issues/118"
+    },
+    "pipeline.remove": {
+      "status": "live",
+      "probe": "pipeline.remove",
+      "reason": "Wired by D-72 (spec v1.43.0, §5.16 requirement 6). `Executor` now extracts the `pipeline` section from the loaded `Config` and builds the strategy from it when the caller supplied no explicit strategy; removing `acl_check` or `approval_gate` warns once per load (requirement 7). Fixed 2026-09-11.",
+      "tracking": "https://github.com/aiperceivable/apcore/issues/118"
+    },
+    "pipeline.steps": {
+      "status": "live",
+      "probe": "pipeline.steps",
+      "reason": "Wired by D-72 (spec v1.43.0, §5.16 requirement 6). This is the direction that is NOT fail-safe: failing to remove a step leaves a protection in place, but a declared audit, rate-limit or authorization step that never runs is invisible from inside the running system. Fixed 2026-09-11.",
+      "tracking": "https://github.com/aiperceivable/apcore/issues/118"
+    },
+    "project.name": {
+      "status": "live",
+      "probe": "project.name"
+    },
+    "project.version": {
+      "status": "inert",
+      "reason": "No code path reads it.",
+      "tracking": "https://github.com/aiperceivable/apcore/issues/118"
+    },
+    "schema.max_ref_depth": {
+      "status": "live",
+      "probe": "schema.max_ref_depth"
+    },
+    "schema.root": {
+      "status": "live",
+      "probe": "schema.root"
+    },
+    "schema.strategy": {
+      "status": "live",
+      "probe": "schema.strategy"
+    },
+    "stream.max_merge_depth": {
+      "status": "live",
+      "probe": "stream.max_merge_depth"
+    },
+    "sys_modules.control.enabled": {
+      "status": "live",
+      "probe": "sys_modules.control.enabled"
+    },
+    "sys_modules.control.overrides_path": {
+      "status": "live",
+      "probe": "sys_modules.control.overrides_path"
+    },
+    "sys_modules.enabled": {
+      "status": "live",
+      "probe": "sys_modules.enabled"
+    },
+    "sys_modules.error_history.max_entries_per_module": {
+      "status": "live",
+      "probe": "sys_modules.error_history.max_entries_per_module"
+    },
+    "sys_modules.error_history.max_total_entries": {
+      "status": "live",
+      "probe": "sys_modules.error_history.max_total_entries"
+    },
+    "sys_modules.events.enabled": {
+      "status": "live",
+      "probe": "sys_modules.events.enabled"
+    },
+    "sys_modules.events.subscribers": {
+      "status": "live",
+      "probe": "sys_modules.events.subscribers"
+    },
+    "sys_modules.events.thresholds.error_rate": {
+      "status": "live",
+      "probe": "sys_modules.events.thresholds.error_rate"
+    },
+    "sys_modules.events.thresholds.latency_p99_ms": {
+      "status": "live",
+      "probe": "sys_modules.events.thresholds.latency_p99_ms"
+    },
+    "sys_modules.health.enabled": {
+      "status": "live",
+      "probe": "sys_modules.health.enabled"
+    },
+    "sys_modules.manifest.enabled": {
+      "status": "live",
+      "probe": "sys_modules.manifest.enabled"
+    },
+    "sys_modules.usage.bucketing_strategy": {
+      "status": "inert",
+      "reason": "No code path reads it.",
+      "tracking": "https://github.com/aiperceivable/apcore/issues/118"
+    },
+    "sys_modules.usage.enabled": {
+      "status": "live",
+      "probe": "sys_modules.usage.enabled"
+    },
+    "sys_modules.usage.retention_hours": {
+      "status": "inert",
+      "reason": "No code path reads it.",
+      "tracking": "https://github.com/aiperceivable/apcore/issues/118"
+    },
+    "validation.binding.description_max_length": {
+      "status": "live",
+      "probe": "validation.binding.description_max_length"
+    },
+    "validation.binding.documentation_max_length": {
+      "status": "live",
+      "probe": "validation.binding.documentation_max_length"
+    },
+    "validation.binding.tags_pattern": {
+      "status": "live",
+      "probe": "validation.binding.tags_pattern"
+    },
+    "validation.binding.version_require_semver": {
+      "status": "live",
+      "probe": "validation.binding.version_require_semver"
+    },
+    "validation.pipeline.step_name_max_length": {
+      "status": "live",
+      "probe": "validation.pipeline.step_name_max_length"
+    },
+    "validation.pipeline.timeout_ms_max": {
+      "status": "live",
+      "probe": "validation.pipeline.timeout_ms_max"
+    },
+    "version": {
+      "status": "live",
+      "probe": "version"
+    },
+    "observability.tracing.strategy": {
+      "status": "live",
+      "probe": "observability.tracing.strategy",
+      "reason": "Not a new key. §9.15.2's namespace registration has declared it — default `full`, values `full`/`proportional`/`error_first`/`off` — since that section was written, and all three SDKs carry the registration verbatim; it was absent from `schemas/apcore-config.schema.json`, so `_config.strict` REJECTED it as unknown while the specification documented its default. v1.44.0 makes the schema canonical and wires the key (§10.7). It is the key that decides whether `sampling_rate` is consulted at all. Fixed 2026-09-11.",
+      "tracking": "https://github.com/aiperceivable/apcore/issues/118"
+    },
+    "observability.tracing.otlp_endpoint": {
+      "status": "live",
+      "probe": "observability.tracing.otlp_endpoint",
+      "reason": "Not a new key — the same shape as `strategy`: declared by §9.15.2 with default `null`, present in all three SDKs, absent from the schema, and rejected by `_config.strict`. Wired by D-68 C' (spec v1.44.0, §10.1.1 requirement 3): passed to the OTLP exporter when the effective exporter is `otlp`, and an endpoint set against any other exporter is a load-time CONFIG_INVALID error rather than a silent no-op. Fixed 2026-09-11.",
+      "tracking": "https://github.com/aiperceivable/apcore/issues/118"
+    }
+  },
+  "ratchet_history": [
+    {
+      "status": "inert",
+      "from": null,
+      "to": 18,
+      "date": "2026-09-09",
+      "reason": "Ledger opens here. The ceiling reached 18 during apcore#118's first pass (29 -> 18 as keys were wired); those movements predate this record and are traceable only through the issue and the git history, which is the gap this ledger closes."
+    },
+    {
+      "status": "inert",
+      "from": 18,
+      "to": 19,
+      "date": "2026-09-10",
+      "keys": [
+        "acl.default_effect"
+      ],
+      "reason": "CORRECTION OF A MIS-RECORD, NOT A REGRESSION. `acl.default_effect` was always inert — no SDK contains a reader; an ACL's default effect comes from the ACL FILE (apcore-python acl.py:1444), and the three config surfaces only declare and value-validate the key. It was recorded `live` by a probe that built `ACL(rules=[], default_effect=\"allow\")` directly and never touched Config. No key became inert in this change; one stopped being counted wrongly. The checker now rejects a `live` probe that never sets its own key, so this particular mistake cannot recur."
+    },
+    {
+      "status": "unaudited",
+      "from": null,
+      "to": 31,
+      "date": "2026-09-09",
+      "reason": "Ledger opens here; see the `inert` genesis entry."
+    },
+    {
+      "status": "unaudited",
+      "from": 31,
+      "to": 30,
+      "date": "2026-09-10",
+      "reason": "`obs.redaction.regex_patterns` audited to `partial` alongside its two siblings, which share its single reader."
+    },
+    {
+      "status": "unaudited",
+      "from": 30,
+      "to": 30,
+      "date": "2026-09-10",
+      "reason": "No change: `obs.redaction.regex_patterns` moves partial -> live, which touches neither ratcheted count. Recorded so the ledger has no silent gap across the #120 change."
+    },
+    {
+      "status": "unaudited",
+      "from": 30,
+      "to": 25,
+      "date": "2026-09-10",
+      "reason": "#118 audit batch 1: the four `executor.*` limits and `_config.strict` audited to `live` with behavioural probes. Each asserts BOTH halves — the limit rejects past its bound AND admits under it — because a probe that only checks rejection passes an implementation that rejects everything."
+    },
+    {
+      "status": "unaudited",
+      "from": 25,
+      "to": 21,
+      "date": "2026-09-10",
+      "reason": "#118 audit batch 2: extension discovery. `extensions.root` / `max_depth` / `follow_symlinks` audited to `live` against `Registry.discover()`; `extensions.roots` to `partial` — apcore-rust reads it, the other two do not."
+    },
+    {
+      "status": "inert",
+      "from": 19,
+      "to": 20,
+      "date": "2026-09-10",
+      "keys": [
+        "_config.allow_unknown"
+      ],
+      "reason": "#118 audit batch 2 found a key nothing reads. Not a regression: it has always been inert and was `unaudited`, i.e. not yet examined, which is exactly what that status means. The rise records a discovery, and `unaudited` fell by more than this in the same change — the surface got more honest, not worse."
+    },
+    {
+      "status": "unaudited",
+      "from": 21,
+      "to": 17,
+      "date": "2026-09-10",
+      "reason": "#118 audit batch 3: `acl.root` audited against `ACL.discover` (including D-64's invariant that a missing path attaches nothing rather than synthesising an empty default-deny ACL), and `bindings.dir` / `bindings.pattern` against `BindingLoader.load_binding_dir`. (From 21, not 20: batch 2 set the ceiling to 21 and then moved `_config.allow_unknown` to `inert`, which lowered the COUNT to 20 without lowering the ceiling. The ledger's chain check caught the off-by-one.)"
+    },
+    {
+      "status": "unaudited",
+      "from": 17,
+      "to": 14,
+      "date": "2026-09-10",
+      "reason": "#118 audit batch 4: schema loading. `schema.root` audited by WHICH definition it loads rather than whether one loads at all, `max_ref_depth` by a $ref chain refused at 1 and resolved at 32, `strategy` by whether the YAML file or the native model wins — all three halves, since a probe checking only one direction passes an implementation that always reads the same source."
+    },
+    {
+      "status": "unaudited",
+      "from": 14,
+      "to": 7,
+      "date": "2026-09-10",
+      "reason": "#118 audit batch 5: the whole `sys_modules.*` payload family, audited against the objects `APCore` assembles — the caps on the ErrorHistory, the FileOverridesStore, the platform-notify thresholds, the emitter's subscribers. Static search reported apcore-typescript reading NONE of these; it reads all seven through a `_cfgGet(cfg, config, 'error_history.max_total_entries', …)` helper that takes the key as an ARGUMENT. Third time in this audit that grep was wrong in the same direction."
+    },
+    {
+      "status": "unaudited",
+      "from": 7,
+      "to": 3,
+      "date": "2026-09-10",
+      "reason": "#118 audit batch 6: `project.name` and `version` audited to `live`; `$schema` and `id_map.overrides` to `inert`. The three `pipeline.*` keys remain, and are held back deliberately — they are a declarative pipeline-mutation surface rather than a scalar, so auditing them means establishing what a `pipeline:` block is supposed to do before asking whether anything does it."
+    },
+    {
+      "status": "inert",
+      "from": 20,
+      "to": 22,
+      "date": "2026-09-10",
+      "keys": [
+        "$schema",
+        "id_map.overrides"
+      ],
+      "reason": "Two discoveries from the batch-6 audit, not regressions. `$schema` is inert BY DESIGN — an editor convention no runtime should read — and is recorded so a later audit does not re-open it. `id_map.overrides` is the `acl.default_effect` shape: the ID-map mechanism is implemented and the config key does not reach it, the map arriving only through a Registry constructor argument."
+    },
+    {
+      "status": "unaudited",
+      "from": 3,
+      "to": 0,
+      "date": "2026-09-10",
+      "reason": "#118 audit COMPLETE. Every one of the 65 declared keys has now been examined; `unaudited` reaches zero. The three `pipeline.*` keys were briefly held back on the theory that they needed a contract established first — wrong: the contract exists in DECLARATIVE_CONFIG_SPEC §4 and all three SDKs implement it. What is missing is the wiring, so they are ordinary `inert` keys."
+    },
+    {
+      "status": "inert",
+      "from": 22,
+      "to": 25,
+      "date": "2026-09-10",
+      "keys": [
+        "pipeline.steps",
+        "pipeline.configure",
+        "pipeline.remove"
+      ],
+      "reason": "Discoveries, not regressions: these three were `unaudited` and are now measured. The rise is the last of the audit's reclassifications and `unaudited` fell to zero in the same change — the ceiling records what the surface actually is rather than what had been examined."
+    },
+    {
+      "status": "inert",
+      "from": 25,
+      "to": 21,
+      "date": "2026-09-11",
+      "keys": [
+        "pipeline.remove",
+        "pipeline.configure",
+        "pipeline.steps",
+        "extensions.ignore_patterns"
+      ],
+      "reason": "Four keys wired, not reclassified. `extensions.ignore_patterns` gained a supplier in spec v1.42.0; the three `pipeline.*` keys gained one in v1.43.0 (D-72, §5.16 requirements 6 and 7). Each now carries a behavioural probe that puts the key into a `Config` and reads the result outside it — for `pipeline.*` through `APCore`, never through `build_strategy_from_config`, since the builder was never the broken part."
+    },
+    {
+      "status": "inert",
+      "from": 21,
+      "to": 18,
+      "date": "2026-09-11",
+      "keys": [
+        "observability.tracing.enabled",
+        "observability.tracing.sampling_rate",
+        "observability.tracing.exporter",
+        "observability.tracing.strategy",
+        "observability.tracing.otlp_endpoint"
+      ],
+      "reason": "D-68 C' (spec v1.44.0). Three of these were inert and deprecated; two — `strategy` and `otlp_endpoint` — were not in this manifest at all, because they were declared by §9.15.2's namespace registration and by no schema, so `_config.strict` rejected them as unknown keys while the specification documented their defaults. The count therefore falls by three while the surface grows by two. They had to move together: wiring `sampling_rate` alone yields a key that reads configuration and still samples every span, adding `strategy` yields two keys configuring a middleware nothing installs, and installing one needs an exporter."
+    },
+    {
+      "status": "inert",
+      "from": 18,
+      "to": 17,
+      "date": "2026-09-11",
+      "keys": [
+        "id_map.overrides"
+      ],
+      "reason": "D-71 (spec v1.46.0). The mechanism was already implemented in all three SDKs; only the config path was missing, so this is wiring rather than implementation. The probe drives `Registry.discover()` and reads the registered module IDs — one that called `load_id_map` would have passed for the whole life of the defect."
+    },
+    {
+      "status": "inert",
+      "from": 17,
+      "to": 16,
+      "date": "2026-09-11",
+      "keys": [
+        "_config.allow_unknown"
+      ],
+      "reason": "D-69 (spec v1.46.0), and the last key of the #118 audit to be wired. The probe drives BOTH halves of §9.6.3's row: a probe checking only the drop would pass on an implementation that never emits the warning the same row requires, which is the state all three SDKs were in."
+    }
+  ]
+}
